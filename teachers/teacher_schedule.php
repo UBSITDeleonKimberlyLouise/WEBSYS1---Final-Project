@@ -19,10 +19,7 @@ $stmt->execute([$uid]);
 
 $teacherId = (int) $stmt->fetchColumn();
 
-<<<<<<< HEAD
 $hasAdvisory = false;
-=======
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 $advisory = [];
 $teaching = [];
 
@@ -51,11 +48,7 @@ if ($teacherId) {
             ON s.subject_id = ss.subject_id
         LEFT JOIN teachers t
             ON t.teacher_id = ss.teacher_id
-<<<<<<< HEAD
         WHERE (%s) AND sy.year_status = 'Current'
-=======
-        WHERE %s
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
         ORDER BY
             sy.school_year_name DESC,
             cs.grade_level,
@@ -65,7 +58,6 @@ if ($teacherId) {
     ";
 
     if ($role === 'Teacher Adviser') {
-<<<<<<< HEAD
         $check = $pdo->prepare(
             "SELECT COUNT(*) FROM class_sections cs
              JOIN school_years sy ON sy.school_year_id = cs.school_year_id
@@ -75,8 +67,6 @@ if ($teacherId) {
         $hasAdvisory = (bool)$check->fetchColumn();
     }
     if ($hasAdvisory) {
-=======
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
         $q = $pdo->prepare(
             sprintf($sql, 'cs.adviser_teacher_id = ?')
         );
@@ -162,21 +152,12 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-<<<<<<< HEAD
         <h1>My Schedule</h1>
 
         <p>
             <?= $role === 'Teacher Adviser'
                 ? 'Your advisory class and teaching schedules'
                 : 'Your assigned teaching schedule' ?>
-=======
-        <h1>My Teaching Schedule</h1>
-
-        <p>
-            <?= $role === 'Teacher Adviser'
-                ? 'Advisory class and assigned teaching schedules in one page'
-                : '' ?>
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
         </p>
     </div>
 
@@ -200,24 +181,17 @@ require 'includes/header.php';
     <div class="card p-3 mb-3">
         <h5 class="mb-3">Advisory Class Schedule</h5>
 
-<<<<<<< HEAD
         <?php if ($hasAdvisory): ?>
             <?php scheduleTable($advisory); ?>
         <?php else: ?>
             <p class="text-muted mb-0">You have no advisory section this school year.</p>
         <?php endif; ?>
-=======
-        <?php scheduleTable($advisory); ?>
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
     </div>
 <?php endif; ?>
 
 <div class="card p-3">
-<<<<<<< HEAD
     <h5 class="mb-3">My Teaching Schedule</h5>
 
-=======
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
     <?php scheduleTable($teaching); ?>
 </div>
 

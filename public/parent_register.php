@@ -5,7 +5,6 @@ session_start();
 
 require_once 'dbconn.php';
 require_once 'includes/functions.php';
-<<<<<<< HEAD
 require_once 'includes/flash.php';
 require_once 'includes/ph_address.php';
 require_once 'classes/StudentFiles.php';
@@ -62,28 +61,17 @@ $documentTypes = $files->types();
 
 $error     = '';
 $submitted = isset($_GET['submitted']) && !empty($_SESSION['page_flash']);
-=======
-require_once 'classes/StudentFiles.php';
-
-$error = '';
-$success = '';
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
 
     try {
-<<<<<<< HEAD
         $lrn = trim(formValue('student_lrn'));
-=======
-        $lrn = trim($_POST['student_lrn'] ?? '');
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 
         if (!preg_match('/^[0-9]{12}$/', $lrn)) {
             throw new Exception('LRN must contain exactly 12 digits.');
         }
 
-<<<<<<< HEAD
         $category = formValue('enrollment_category');
 
         if (!array_key_exists($category, $categories)) {
@@ -101,21 +89,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         foreach ($requiredFields as $field) {
             if (trim(formValue($field)) === '') {
-=======
-        $category = $_POST['enrollment_category'] ?? '';
-
-        if (!in_array($category, ['Incoming', 'Returning', 'Transferee', 'Balik-Aral'], true)) {
-            throw new Exception('Choose a valid enrollment category.');
-        }
-
-        foreach (['first_name', 'last_name', 'birth_date', 'sex', 'parent_name', 'parent_relationship', 'parent_contact'] as $field) {
-            if (trim($_POST[$field] ?? '') === '') {
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                 throw new Exception('Please complete all required fields.');
             }
         }
 
-<<<<<<< HEAD
         if (!in_array(formValue('sex'), ['Male', 'Female'], true)) {
             throw new Exception('Choose a valid sex.');
         }
@@ -128,13 +105,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception('Choose who is signing the Data Privacy Consent.');
         }
 
-=======
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
         if (empty($_POST['certify'])) {
             throw new Exception('Please confirm the certification before submitting.');
         }
 
-<<<<<<< HEAD
         $query = $pdo->prepare('SELECT COUNT(*) FROM students WHERE student_lrn = ?');
         $query->execute([$lrn]);
 
@@ -155,13 +129,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ((int)$query->fetchColumn() > 0) {
             throw new Exception('There is already a registration application awaiting verification for this LRN.');
         }
-=======
-        if (!in_array($_POST['sex'], ['Male', 'Female'], true)) {
-            throw new Exception('Choose a valid sex.');
-        }
-
-        $data = [];
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 
         $fields = [
             'psa_birth_certificate_no',
@@ -204,12 +171,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'guardian_last_name',
             'guardian_contact_number',
             'guardian_relationship',
-<<<<<<< HEAD
-=======
-            'parent_name',
-            'parent_relationship',
-            'parent_contact',
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
             'parent_email',
             'medical_conditions',
             'current_medications',
@@ -219,7 +180,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'emergency_contact_number',
             'previous_school',
             'last_grade_completed',
-<<<<<<< HEAD
             'last_school_year_attended',
         ];
 
@@ -320,114 +280,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $file = [];
-=======
-            'last_school_year_attended'
-        ];
-
-        foreach ($fields as $field) {
-            $data[$field] = trim($_POST[$field] ?? '');
-        }
-
-        $emailLabels = [
-            'student_email' => 'Student email',
-            'parent_email' => 'Parent / Guardian email',
-        ];
-
-        foreach ($emailLabels as $field => $label) {
-            $value = $data[$field];
-            if ($value !== '' && !filter_var($value, FILTER_VALIDATE_EMAIL)) {
-                throw new Exception($label . ' must be a valid email address.');
-            }
-        }
-
-        $contactLabels = [
-            'parent_contact' => 'Parent / Guardian contact number',
-            'student_contact_number' => 'Student contact number',
-            'father_contact_number' => 'Father contact number',
-            'mother_contact_number' => 'Mother contact number',
-            'guardian_contact_number' => 'Guardian contact number',
-            'emergency_contact_number' => 'Emergency contact number',
-        ];
-
-        foreach ($contactLabels as $field => $label) {
-            $value = $data[$field];
-            if ($value !== '' && !preg_match('/^[0-9]{11}$/', $value)) {
-                throw new Exception($label . ' must contain exactly 11 digits.');
-            }
-        }
-
-        $data['distance_learning'] = $_POST['distance_learning'] ?? [];
-        $data['certified'] = 1;
-
-        $query = $pdo->prepare("
-            SELECT COUNT(*)
-            FROM student_registration_applications
-            WHERE student_lrn = ?
-        ");
-        $query->execute([$lrn]);
-
-        if ((int) $query->fetchColumn() > 0) {
-            throw new Exception('This LRN is already registered in the database.');
-        }
-
-        $studentEmail = $data['student_email'];
-        if ($studentEmail !== '') {
-            $query = $pdo->prepare("
-                SELECT COUNT(*)
-                FROM student_registration_applications
-                WHERE LOWER(JSON_UNQUOTE(JSON_EXTRACT(application_data, '$.student_email'))) = LOWER(?)
-            ");
-            $query->execute([$studentEmail]);
-
-            if ((int) $query->fetchColumn() > 0) {
-                throw new Exception('This student email is already registered in the database.');
-            }
-        }
-
-        $psaBirthCertNo = $data['psa_birth_certificate_no'];
-        if ($psaBirthCertNo !== '') {
-            $query = $pdo->prepare("
-                SELECT COUNT(*)
-                FROM student_registration_applications
-                WHERE JSON_UNQUOTE(JSON_EXTRACT(application_data, '$.psa_birth_certificate_no')) = ?
-            ");
-            $query->execute([$psaBirthCertNo]);
-
-            if ((int) $query->fetchColumn() > 0) {
-                throw new Exception('This PSA Birth Certificate No. is already registered in the database.');
-            }
-        }
-
-        $query = $pdo->prepare("
-            INSERT INTO student_registration_applications (
-                student_lrn,
-                enrollment_category,
-                application_data
-            ) VALUES (?, ?, ?)
-        ");
-
-        $query->execute([
-            $lrn,
-            $category,
-            json_encode($data, JSON_UNESCAPED_UNICODE)
-        ]);
-
-        $files = new StudentFiles($pdo);
-        $uploaded = 0;
-
-        foreach ($_FILES['docs']['name'] ?? [] as $i => $unused) {
-            if (($_FILES['docs']['error'][$i] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-                continue;
-            }
-
-            $file = [];
-
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
             foreach (['name', 'tmp_name', 'size', 'error', 'type'] as $key) {
                 $file[$key] = $_FILES['docs'][$key][$i];
             }
 
-<<<<<<< HEAD
             $uploads[$type] = $file;
         }
 
@@ -454,53 +310,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->rollBack();
         }
         error_log('Registration: ' . $e->getMessage());
-=======
-            $files->save_file($lrn, $files->types()[$i], $file);
-            $uploaded++;
-        }
-
-        $success = 'Registration submitted. ' . $uploaded . ' document(s) uploaded. The Registrar will review your requirements. You may also submit physical copies at school.';
-
-    } catch (Throwable $e) {
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
         $error = $e instanceof PDOException
             ? 'Unable to submit. Please check the information or contact the school.'
             : $e->getMessage();
     }
 }
-<<<<<<< HEAD
 ?>
-=======
-
-$phoneFields = [
-    'student_contact_number',
-    'father_contact_number',
-    'mother_contact_number',
-    'guardian_contact_number',
-    'parent_contact',
-    'emergency_contact_number',
-];
-?>
-
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 <!doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-<<<<<<< HEAD
     <title>Student Registration | ELTNHS</title>
     <link href="../assets/bootstrap.min.css" rel="stylesheet">
-=======
-
-    <title>Student Registration | ELTNHS</title>
-
-    <link
-        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css"
-        rel="stylesheet"
-    >
-
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
     <link rel="stylesheet" href="../assets/style.css">
 </head>
 <body>
@@ -511,7 +333,6 @@ $phoneFields = [
         <h2 class="page-title">ELTNHS Student Registration</h2>
 
         <p class="text-muted">
-<<<<<<< HEAD
             Parent/guardian online registration form for <strong>new students and transferees</strong>,
             and for students who are using this online system for the first time.
             Students who already have a record at ELTNHS do not need to register again.
@@ -531,37 +352,11 @@ $phoneFields = [
 
             <form method="post" enctype="multipart/form-data">
                 <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
-=======
-            Parent/guardian online registration form. Upload JPG, PNG or PDF documents
-            (up to 5 MB each), or submit physical copies at school.
-        </p>
-
-        <?php if ($error): ?>
-            <div class="alert alert-danger" role="alert">
-                <?= e($error) ?>
-            </div>
-        <?php endif; ?>
-
-        <?php if ($success): ?>
-            <div class="alert alert-success">
-                <?= e($success) ?>
-            </div>
-        <?php else: ?>
-
-            <form method="post" enctype="multipart/form-data" novalidate>
-
-                <input
-                    type="hidden"
-                    name="csrf_token"
-                    value="<?= e(csrfToken()) ?>"
-                >
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 
                 <h5 class="mt-2">Enrollment Information</h5>
 
                 <div class="row g-3">
                     <div class="col-md-4">
-<<<<<<< HEAD
                         <label class="form-label" for="student_lrn">12-digit LRN *</label>
                         <input class="form-control" id="student_lrn" name="student_lrn"
                                maxlength="12" pattern="[0-9]{12}" inputmode="numeric"
@@ -576,32 +371,11 @@ $phoneFields = [
                                 <option value="<?= e($value) ?>" <?= formValue('enrollment_category') === $value ? 'selected' : '' ?>>
                                     <?= e($label) ?>
                                 </option>
-=======
-                        <label class="form-label">12-digit LRN *</label>
-                        <input
-                            class="form-control"
-                            name="student_lrn"
-                            value="<?= e($_POST['student_lrn'] ?? '') ?>"
-                            maxlength="12"
-                            pattern="[0-9]{12}"
-                            title="LRN must contain exactly 12 digits"
-                            required
-                        >
-                    </div>
-
-                    <div class="col-md-4">
-                        <label class="form-label">Enrollment Category *</label>
-                        <select class="form-select" name="enrollment_category" required>
-                            <option value="">Select</option>
-                            <?php foreach (['Incoming', 'Returning', 'Transferee', 'Balik-Aral'] as $cat): ?>
-                                <option <?= (($_POST['enrollment_category'] ?? '') === $cat) ? 'selected' : '' ?>><?= e($cat) ?></option>
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                             <?php endforeach; ?>
                         </select>
                     </div>
 
                     <div class="col-md-4">
-<<<<<<< HEAD
                         <label class="form-label" for="psa_birth_certificate_no">PSA Birth Certificate No.</label>
                         <input class="form-control" id="psa_birth_certificate_no" name="psa_birth_certificate_no"
                                value="<?= e(formValue('psa_birth_certificate_no')) ?>">
@@ -612,19 +386,11 @@ $phoneFields = [
                     New students and transferees are required to have a guidance interview before enrollment is approved.
                 </p>
 
-=======
-                        <label class="form-label">PSA Birth Certificate No.</label>
-                        <input class="form-control" name="psa_birth_certificate_no" value="<?= e($_POST['psa_birth_certificate_no'] ?? '') ?>">
-                    </div>
-                </div>
-
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                 <h5 class="mt-4">Student Information</h5>
 
                 <div class="row g-3">
                     <?php
                     $inputs = [
-<<<<<<< HEAD
                         'first_name'             => 'First Name *',
                         'middle_name'            => 'Middle Name',
                         'last_name'              => 'Last Name *',
@@ -645,91 +411,36 @@ $phoneFields = [
                                    <?= $name === 'birth_date' ? 'type="date"' : '' ?>
                                    <?= $name === 'student_email' ? 'type="email"' : '' ?>
                                    <?= in_array($name, ['first_name', 'last_name', 'birth_date'], true) ? 'required' : '' ?>>
-=======
-                        'first_name' => 'First Name *',
-                        'middle_name' => 'Middle Name',
-                        'last_name' => 'Last Name *',
-                        'extension_name' => 'Suffix',
-                        'birth_date' => 'Birth Date *',
-                        'place_of_birth' => 'Place of Birth',
-                        'religion' => 'Religion',
-                        'mother_tongue' => 'Mother Tongue',
-                        'student_email' => 'Student Email',
-                        'student_contact_number' => 'Student Contact Number'
-                    ];
-
-                    foreach ($inputs as $name => $label):
-                        $isPhone = in_array($name, $phoneFields, true);
-                        $isEmail = ($name === 'student_email');
-                    ?>
-                        <div class="col-md-4">
-                            <label class="form-label">
-                                <?= e($label) ?>
-                            </label>
-
-                            <input
-                                class="form-control"
-                                name="<?= $name ?>"
-                                value="<?= e($_POST[$name] ?? '') ?>"
-                                <?= $name === 'birth_date' ? 'type="date"' : '' ?>
-                                <?= $isEmail ? 'type="email"' : '' ?>
-                                <?= $isPhone ? 'type="tel" maxlength="11" pattern="[0-9]{11}" title="Must be an 11-digit number"' : '' ?>
-                                <?= $name === 'birth_date' || in_array($name, ['first_name', 'last_name']) ? 'required' : '' ?>
-                            >
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                         </div>
                     <?php endforeach; ?>
 
                     <div class="col-md-4">
-<<<<<<< HEAD
                         <label class="form-label" for="sex">Sex *</label>
                         <select class="form-select" id="sex" name="sex" required>
                             <option value="">Select</option>
                             <?php foreach (['Male', 'Female'] as $sex): ?>
                                 <option <?= formValue('sex') === $sex ? 'selected' : '' ?>><?= $sex ?></option>
-=======
-                        <label class="form-label">Sex *</label>
-                        <select class="form-select" name="sex" required>
-                            <option value="">Select</option>
-                            <?php foreach (['Male', 'Female'] as $sexOpt): ?>
-                                <option <?= (($_POST['sex'] ?? '') === $sexOpt) ? 'selected' : '' ?>><?= e($sexOpt) ?></option>
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                             <?php endforeach; ?>
                         </select>
                     </div>
 
                     <div class="col-md-4">
-<<<<<<< HEAD
                         <label class="form-label" for="is_ip_member">IP Member</label>
                         <select class="form-select" id="is_ip_member" name="is_ip_member">
                             <option value="">No</option>
                             <option value="1" <?= formValue('is_ip_member') === '1' ? 'selected' : '' ?>>Yes</option>
-=======
-                        <label class="form-label">IP Member</label>
-                        <select class="form-select" name="is_ip_member">
-                            <option value="" <?= (($_POST['is_ip_member'] ?? '') === '') ? 'selected' : '' ?>>No</option>
-                            <option value="1" <?= (($_POST['is_ip_member'] ?? '') === '1') ? 'selected' : '' ?>>Yes</option>
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                         </select>
                     </div>
 
                     <div class="col-md-4">
-<<<<<<< HEAD
                         <label class="form-label" for="is_4ps_beneficiary">4Ps Beneficiary</label>
                         <select class="form-select" id="is_4ps_beneficiary" name="is_4ps_beneficiary">
                             <option value="">No</option>
                             <option value="1" <?= formValue('is_4ps_beneficiary') === '1' ? 'selected' : '' ?>>Yes</option>
-=======
-                        <label class="form-label">4Ps Beneficiary</label>
-                        <select class="form-select" name="is_4ps_beneficiary">
-                            <option value="" <?= (($_POST['is_4ps_beneficiary'] ?? '') === '') ? 'selected' : '' ?>>No</option>
-                            <option value="1" <?= (($_POST['is_4ps_beneficiary'] ?? '') === '1') ? 'selected' : '' ?>>Yes</option>
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                         </select>
                     </div>
                 </div>
 
-<<<<<<< HEAD
                 <?php renderStudentAddresses($_SERVER['REQUEST_METHOD'] === 'POST' ? $_POST : []); ?>
 
                 <h5 class="mt-4">Parents and Guardian</h5>
@@ -793,118 +504,12 @@ $phoneFields = [
                         <label class="form-label" for="parent_email">Parent / Guardian Email</label>
                         <input class="form-control" type="email" id="parent_email" name="parent_email" maxlength="120" value="<?= e(formValue('parent_email')) ?>">
                     </div>
-=======
-                <h5 class="mt-4">Current Address</h5>
-
-                <div class="row g-3">
-                    <?php
-                    foreach ([
-                        'current_house_no' => 'House / Building No.',
-                        'current_street_sitio' => 'Street / Sitio',
-                        'current_barangay' => 'Barangay',
-                        'current_municipality' => 'Municipality / City',
-                        'current_province' => 'Province',
-                        'current_zip_code' => 'ZIP Code'
-                    ] as $name => $label):
-                    ?>
-                        <div class="col-md-4">
-                            <label class="form-label">
-                                <?= e($label) ?>
-                            </label>
-                            <input class="form-control" name="<?= $name ?>" value="<?= e($_POST[$name] ?? '') ?>">
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-
-                <h5 class="mt-4">Permanent Address</h5>
-
-                <div class="row g-3">
-                    <div class="col-12">
-                        <label>
-                            <input
-                                type="hidden"
-                                name="permanent_same_as_current"
-                                value="0"
-                            >
-
-                            <input
-                                type="checkbox"
-                                name="permanent_same_as_current"
-                                value="1"
-                                <?= !isset($_POST['permanent_same_as_current']) || $_POST['permanent_same_as_current'] === '1' ? 'checked' : '' ?>
-                            >
-
-                            Same as current address
-                        </label>
-                    </div>
-
-                    <?php
-                    foreach ([
-                        'permanent_house_no' => 'House / Building No.',
-                        'permanent_street_sitio' => 'Street / Sitio',
-                        'permanent_barangay' => 'Barangay',
-                        'permanent_municipality' => 'Municipality / City',
-                        'permanent_province' => 'Province',
-                        'permanent_zip_code' => 'ZIP Code'
-                    ] as $name => $label):
-                    ?>
-                        <div class="col-md-4">
-                            <label class="form-label">
-                                <?= e($label) ?>
-                            </label>
-                            <input class="form-control" name="<?= $name ?>" value="<?= e($_POST[$name] ?? '') ?>">
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-
-                <h5 class="mt-4">Parent / Guardian Information</h5>
-
-                <div class="row g-3">
-                    <?php
-                    foreach ([
-                        'parent_name' => 'Parent / Guardian Full Name *',
-                        'parent_relationship' => 'Relationship to Student *',
-                        'parent_contact' => 'Contact Number *',
-                        'parent_email' => 'Email',
-                        'father_first_name' => 'Father First Name',
-                        'father_middle_name' => 'Father Middle Name',
-                        'father_last_name' => 'Father Last Name',
-                        'father_contact_number' => 'Father Contact',
-                        'mother_maiden_first_name' => 'Mother First Name',
-                        'mother_maiden_middle_name' => 'Mother Middle Name',
-                        'mother_maiden_last_name' => 'Mother Maiden Last Name',
-                        'mother_contact_number' => 'Mother Contact',
-                        'guardian_first_name' => 'Guardian First Name',
-                        'guardian_middle_name' => 'Guardian Middle Name',
-                        'guardian_last_name' => 'Guardian Last Name',
-                        'guardian_contact_number' => 'Guardian Contact',
-                        'guardian_relationship' => 'Guardian Relationship'
-                    ] as $name => $label):
-                        $isPhone = in_array($name, $phoneFields, true);
-                    ?>
-                        <div class="col-md-4">
-                            <label class="form-label">
-                                <?= e($label) ?>
-                            </label>
-
-                            <input
-                                class="form-control"
-                                name="<?= $name ?>"
-                                value="<?= e($_POST[$name] ?? '') ?>"
-                                <?= $name === 'parent_email' ? 'type="email"' : '' ?>
-                                <?= $isPhone ? 'type="tel" maxlength="11" pattern="[0-9]{11}" title="Must be an 11-digit number"' : '' ?>
-                                <?= in_array($name, ['parent_name', 'parent_relationship', 'parent_contact']) ? 'required' : '' ?>
-                            >
-                        </div>
-                    <?php endforeach; ?>
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                 </div>
 
                 <h5 class="mt-4">Health and Emergency Information</h5>
 
                 <div class="row g-3">
                     <?php
-<<<<<<< HEAD
                     $healthInputs = [
                         'medical_conditions'       => 'Medical Conditions',
                         'current_medications'      => 'Current Medications',
@@ -915,33 +520,10 @@ $phoneFields = [
                         <div class="col-md-4">
                             <label class="form-label" for="<?= $name ?>"><?= e($label) ?></label>
                             <input class="form-control" id="<?= $name ?>" name="<?= $name ?>" maxlength="150" value="<?= e(formValue($name)) ?>">
-=======
-                    foreach ([
-                        'medical_conditions' => 'Medical Conditions',
-                        'current_medications' => 'Current Medications',
-                        'special_medical_concerns' => 'Special Medical Concerns',
-                        'emergency_contact_name' => 'Emergency Contact Name',
-                        'emergency_contact_relationship' => 'Emergency Contact Relationship',
-                        'emergency_contact_number' => 'Emergency Contact Number'
-                    ] as $name => $label):
-                        $isPhone = in_array($name, $phoneFields, true);
-                    ?>
-                        <div class="col-md-4">
-                            <label class="form-label">
-                                <?= e($label) ?>
-                            </label>
-                            <input
-                                class="form-control"
-                                name="<?= $name ?>"
-                                value="<?= e($_POST[$name] ?? '') ?>"
-                                <?= $isPhone ? 'type="tel" maxlength="11" pattern="[0-9]{11}" title="Must be an 11-digit number"' : '' ?>
-                            >
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                         </div>
                     <?php endforeach; ?>
                 </div>
 
-<<<<<<< HEAD
                 <div class="form-check mt-3">
                     <input type="hidden" name="emergency_same_as_primary" value="0">
                     <input class="form-check-input" type="checkbox" id="emergency_same_as_primary" name="emergency_same_as_primary" value="1"
@@ -964,13 +546,10 @@ $phoneFields = [
                     </div>
                 </div>
 
-=======
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                 <h5 class="mt-4">Previous School Information</h5>
 
                 <div class="row g-3">
                     <?php
-<<<<<<< HEAD
                     $schoolInputs = [
                         'previous_school'           => 'Previous School',
                         'last_grade_completed'      => 'Last Grade Completed',
@@ -982,35 +561,17 @@ $phoneFields = [
                             <label class="form-label" for="<?= $name ?>"><?= e($label) ?></label>
                             <input class="form-control" id="<?= $name ?>" name="<?= $name ?>"
                                    value="<?= e(formValue($name)) ?>">
-=======
-                    foreach ([
-                        'previous_school' => 'Previous School',
-                        'last_grade_completed' => 'Last Grade Completed',
-                        'last_school_year_attended' => 'Last School Year Attended'
-                    ] as $name => $label):
-                    ?>
-                        <div class="col-md-4">
-                            <label class="form-label">
-                                <?= e($label) ?>
-                            </label>
-                            <input class="form-control" name="<?= $name ?>" value="<?= e($_POST[$name] ?? '') ?>">
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                         </div>
                     <?php endforeach; ?>
                 </div>
 
                 <div class="card p-3 mt-4">
                     <h5>Preferred Distance Learning Modalities</h5>
-<<<<<<< HEAD
-=======
-
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                     <p>
                         If the school implements distance learning aside from face-to-face
                         instruction, what would you prefer for your child? Check all that apply.
                     </p>
 
-<<<<<<< HEAD
                     <?php
                     $modalities = [
                         'Blended / Combination',
@@ -1029,29 +590,6 @@ $phoneFields = [
                                 <label>
                                     <input type="checkbox" name="distance_learning[]" value="<?= e($modality) ?>"
                                            <?= in_array($modality, $chosenModalities, true) ? 'checked' : '' ?>>
-=======
-                    <div class="row">
-                        <?php
-                        $selectedModalities = $_POST['distance_learning'] ?? [];
-                        foreach ([
-                            'Blended / Combination',
-                            'Educational Television',
-                            'Homeschooling',
-                            'Modular - Digital',
-                            'Modular - Print',
-                            'Online',
-                            'Radio-Based'
-                        ] as $modality):
-                        ?>
-                            <div class="col-md-6 mb-2">
-                                <label>
-                                    <input
-                                        type="checkbox"
-                                        name="distance_learning[]"
-                                        value="<?= e($modality) ?>"
-                                        <?= in_array($modality, $selectedModalities, true) ? 'checked' : '' ?>
-                                    >
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                                     <?= e($modality) ?>
                                 </label>
                             </div>
@@ -1060,7 +598,6 @@ $phoneFields = [
                 </div>
 
                 <div class="card p-3 mt-4">
-<<<<<<< HEAD
                     <h5>Enrollment Documents</h5>
                     <p class="text-muted small mb-3">
                         Documents marked * are required: the SF 9 (Report Card) and the Birth Certificate.
@@ -1081,34 +618,11 @@ $phoneFields = [
                                 </label>
                                 <input class="form-control" id="doc_<?= (int)$i ?>" type="file" name="docs[]"
                                        accept=".jpg,.jpeg,.png,.pdf" <?= $isRequired ? 'required' : '' ?>>
-=======
-                    <h5>Enrollment Documents (optional uploads)</h5>
-
-                    <p class="text-muted small">
-                        JPG, PNG, PDF only. Maximum 5 MB per file.
-                        You may submit physical documents to the Registrar instead.
-                    </p>
-
-                    <div class="row g-3">
-                        <?php foreach ((new StudentFiles($pdo))->types() as $i => $doc): ?>
-                            <div class="col-md-6">
-                                <label class="form-label">
-                                    <?= e($doc) ?>
-                                </label>
-
-                                <input
-                                    class="form-control"
-                                    type="file"
-                                    name="docs[]"
-                                    accept=".jpg,.jpeg,.png,.pdf"
-                                >
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                             </div>
                         <?php endforeach; ?>
                     </div>
                 </div>
 
-<<<<<<< HEAD
                 <div class="card p-3 mt-4">
                     <h5>Data Privacy Consent *</h5>
 
@@ -1182,19 +696,6 @@ $phoneFields = [
                 <div class="form-check mt-3">
                     <input class="form-check-input" type="checkbox" name="certify" value="1" id="certify"
                            <?= !empty($_POST['certify']) ? 'checked' : '' ?> required>
-=======
-                <div class="form-check mt-3">
-                    <input
-                        class="form-check-input"
-                        type="checkbox"
-                        name="certify"
-                        value="1"
-                        id="certify"
-                        <?= !empty($_POST['certify']) ? 'checked' : '' ?>
-                        required
-                    >
-
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                     <label class="form-check-label" for="certify">
                         I hereby certify that the information given is true and correct
                         to the best of my knowledge, and I allow DepEd to use my child's
@@ -1208,14 +709,7 @@ $phoneFields = [
                     The Registrar must verify the information and documents first.
                 </div>
 
-<<<<<<< HEAD
                 <button class="btn btn-primary" type="submit">Submit Registration</button>
-=======
-                <button class="btn btn-primary">
-                    Submit Registration
-                </button>
-
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
             </form>
 
         <?php endif; ?>
@@ -1223,11 +717,6 @@ $phoneFields = [
     </div>
 </div>
 
-<<<<<<< HEAD
 <script src="../assets/ph-address.js"></script>
 </body>
 </html>
-=======
-</body>
-</html>
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404

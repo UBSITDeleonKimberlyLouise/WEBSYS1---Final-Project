@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 <?php
 
 date_default_timezone_set('Asia/Manila');
@@ -56,23 +55,10 @@ function requireLogin(): void
     header('Cache-Control: private, no-store');
 
     if (empty($_SESSION['user_id'])) {
-=======
-
-<?php
-chdir(dirname(__DIR__));
-
-function e($value) {
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
-
-function requireLogin() {
-    if (!isset($_SESSION['user_id'])) {
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
         header('Location: ../auth/login.php');
         exit;
     }
 
-<<<<<<< HEAD
     if (isset($_SESSION['last_activity']) && time() - (int)$_SESSION['last_activity'] > SESSION_IDLE_SECONDS) {
         endSessionAndRedirect();
     }
@@ -99,59 +85,23 @@ function requireLogin() {
 
     $page = basename($_SERVER['PHP_SELF']);
     if (!empty($_SESSION['must_change_password']) && !in_array($page, ['change_password.php', 'logout.php'], true)) {
-=======
-    if (isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO) {
-        $statusCheck = $GLOBALS['pdo']->prepare("
-            SELECT account_status
-            FROM users
-            WHERE user_id = ?
-        ");
-
-        $statusCheck->execute([$_SESSION['user_id']]);
-
-        if ($statusCheck->fetchColumn() !== 'Active') {
-            $_SESSION = [];
-            session_destroy();
-
-            header('Location: ../auth/login.php');
-            exit;
-        }
-    }
-
-    if (
-        !empty($_SESSION['must_change_password']) &&
-        basename($_SERVER['PHP_SELF']) !== 'change_password.php' &&
-        basename($_SERVER['PHP_SELF']) !== 'logout.php'
-    ) {
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
         header('Location: ../auth/change_password.php');
         exit;
     }
 }
 
-<<<<<<< HEAD
 function requireRole(array $allowedRoles): void
 {
     requireLogin();
 
     if (!in_array($_SESSION['role'] ?? '', $allowedRoles, true)) {
-=======
-function requireRole($allowed_roles) {
-    requireLogin();
-
-    if (!in_array($_SESSION['role'], $allowed_roles, true)) {
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
         http_response_code(403);
         exit('You do not have permission to open this page.');
     }
 }
 
-<<<<<<< HEAD
 function csrfToken(): string
 {
-=======
-function csrfToken() {
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
     if (empty($_SESSION['csrf_token'])) {
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     }
@@ -159,7 +109,6 @@ function csrfToken() {
     return $_SESSION['csrf_token'];
 }
 
-<<<<<<< HEAD
 function verifyCsrf(): void
 {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -178,37 +127,12 @@ function showMessage(): void
 {
     if (!empty($_SESSION['message'])) {
         echo '<div class="alert alert-success">' . e($_SESSION['message']) . '</div>';
-=======
-function verifyCsrf() {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $token = $_POST['csrf_token'] ?? '';
-
-        if (!hash_equals($_SESSION['csrf_token'] ?? '', $token)) {
-            http_response_code(400);
-            exit('Invalid form request. Please go back and try again.');
-        }
-    }
-}
-
-function showMessage() {
-    if (!empty($_SESSION['message'])) {
-        echo '<div class="message">' . e($_SESSION['message']) . '</div>';
-
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
         unset($_SESSION['message']);
     }
 }
 
-<<<<<<< HEAD
 function redirectModule(string $module): void
 {
     header('Location: ../shared/modules.php?module=' . urlencode($module), true, 303);
     exit;
 }
-=======
-function redirectModule($module) {
-    header('Location: ../shared/modules.php?module=' . urlencode($module));
-    exit;
-}
-?>
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404

@@ -1,7 +1,3 @@
-<<<<<<< HEAD
-=======
-
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 <?php
 chdir(dirname(__DIR__));
 
@@ -41,7 +37,6 @@ if (
     exit('File not found.');
 }
 
-<<<<<<< HEAD
 $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file);
 if (!is_file($file) || !in_array($mime, ['application/pdf','image/jpeg','image/png'], true)) {
     http_response_code(415); exit('Unsupported file type.');
@@ -49,24 +44,6 @@ if (!is_file($file) || !in_array($mime, ['application/pdf','image/jpeg','image/p
 header('Content-Type: ' . $mime);
 header('Cache-Control: private, no-store');
 header('Content-Disposition: inline; filename="' . str_replace(['"', "\r", "\n"], '', basename($file)) . '"');
-=======
-$ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
-
-$types = [
-    'pdf' => 'application/pdf',
-    'jpg' => 'image/jpeg',
-    'jpeg' => 'image/jpeg',
-    'png' => 'image/png'
-];
-
-if (!isset($types[$ext])) {
-    http_response_code(415);
-    exit('Unsupported file type.');
-}
-
-header('Content-Type: ' . $types[$ext]);
-header('Content-Disposition: inline; filename="' . basename($file) . '"');
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 header('X-Content-Type-Options: nosniff');
 
 readfile($file);
