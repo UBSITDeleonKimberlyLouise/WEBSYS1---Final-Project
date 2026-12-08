@@ -1,3 +1,7 @@
+<<<<<<< HEAD
+=======
+
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 <?php
 chdir(dirname(__DIR__));
 
@@ -6,6 +10,7 @@ session_start();
 require_once 'dbconn.php';
 require_once 'includes/functions.php';
 
+<<<<<<< HEAD
 requireRole([
     'System Administrator',
     'School Head',
@@ -52,10 +57,24 @@ $fields = [
 if ($isTeacher) {
     array_splice($fields, 3, 0, [['Employment Status', $staff['employment_status'] ?? null, 'col-md-4']]);
 }
+=======
+requireRole(['Scholarship Coordinator']);
+
+$q = $pdo->prepare('
+    SELECT u.username, u.role, s.*
+    FROM users u
+    LEFT JOIN staff_profiles s ON s.user_id=u.user_id
+    WHERE u.user_id=?
+');
+
+$q->execute([$_SESSION['user_id']]);
+$row = $q->fetch();
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 
 require 'includes/header.php';
 ?>
 
+<<<<<<< HEAD
 <div class="page-heading">
     <div>
         <h1>My Profile</h1>
@@ -84,6 +103,19 @@ require 'includes/header.php';
             </div>
         <?php endforeach; ?>
     </div>
+=======
+<h2>My Profile</h2>
+
+<div class="card p-4">
+    <h4>
+        <?= e(trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? ''))) ?>
+    </h4>
+
+    <p>Username: <?= e($row['username']) ?></p>
+    <p>Role: <?= e($row['role']) ?></p>
+    <p>Email: <?= e($row['email'] ?? '—') ?></p>
+    <p>Contact: <?= e($row['contact_number'] ?? '—') ?></p>
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 </div>
 
 <?php require 'includes/footer.php'; ?>

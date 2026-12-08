@@ -1,10 +1,17 @@
+<<<<<<< HEAD
+=======
+
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 <?php
 chdir(dirname(__DIR__));
 
 session_start();
 require_once 'dbconn.php';
 require_once 'includes/functions.php';
+<<<<<<< HEAD
 require_once 'includes/announcement_audience.php';
+=======
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 requireLogin();
 
 $uid = (int) $_SESSION['user_id'];
@@ -32,8 +39,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $rows = [];
+<<<<<<< HEAD
 $audiences = announcementAudiencesForRole($role);
 $audiencePlaceholders = implode(',', array_fill(0, count($audiences), '?'));
+=======
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 
 if ($role === 'Student') {
     $q = $pdo->prepare(
@@ -49,12 +59,38 @@ if ($role === 'Student') {
          WHERE announcement_status = 'Published'
             AND publish_date <= NOW()
             AND (expiry_date IS NULL OR expiry_date >= NOW())
+<<<<<<< HEAD
             AND target_audience IN ($audiencePlaceholders)
+=======
+            AND target_audience IN ('All', 'Students')
+
+         UNION ALL
+
+         SELECT
+            p.program_name,
+            CONCAT(
+                COALESCE(p.description, ''),
+                ' Deadline: ',
+                COALESCE(p.application_deadline, 'Not specified')
+            ),
+            'Scholarship',
+            p.created_at,
+            'modules.php?module=applications',
+            NULL,
+            1
+         FROM scholarship_programs p
+         WHERE p.program_status = 'Published'
+
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
          ORDER BY created_at DESC
          LIMIT 50"
     );
 
+<<<<<<< HEAD
     $q->execute($audiences);
+=======
+    $q->execute();
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
     $rows = $q->fetchAll(PDO::FETCH_ASSOC);
 } else {
     $q = $pdo->prepare(
@@ -75,6 +111,17 @@ if ($role === 'Student') {
     $q->execute([$uid]);
     $rows = $q->fetchAll(PDO::FETCH_ASSOC);
 
+<<<<<<< HEAD
+=======
+    $aud = $role === 'School Registrar'
+        ? 'Registrar'
+        : ($role === 'Subject Teacher'
+            ? 'Subject Teachers'
+            : ($role === 'Teacher Adviser'
+                ? 'Teacher Advisers'
+                : 'All'));
+
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
     $a = $pdo->prepare(
         "SELECT
             title,
@@ -88,12 +135,20 @@ if ($role === 'Student') {
          WHERE announcement_status = 'Published'
             AND publish_date <= NOW()
             AND (expiry_date IS NULL OR expiry_date >= NOW())
+<<<<<<< HEAD
             AND target_audience IN ($audiencePlaceholders)
+=======
+            AND target_audience IN ('All', 'Teachers', ?)
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
          ORDER BY publish_date DESC
          LIMIT 20"
     );
 
+<<<<<<< HEAD
     $a->execute($audiences);
+=======
+    $a->execute([$aud]);
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 
     $rows = array_merge($rows, $a->fetchAll(PDO::FETCH_ASSOC));
 
@@ -111,7 +166,11 @@ require 'includes/header.php';
 <div class="page-heading">
     <div>
         <h1>Notifications</h1>
+<<<<<<< HEAD
         <p>Announcements, document submissions, and account requests.</p>
+=======
+        <p>Announcements, document submissions, scholarship updates, and account requests.</p>
+>>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
     </div>
 </div>
 
