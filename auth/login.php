@@ -2,15 +2,10 @@
 chdir(dirname(__DIR__));
 
 session_start();
-<<<<<<< HEAD
-
-=======
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 require_once 'dbconn.php';
 require_once 'classes/Auth.php';
 require_once 'includes/functions.php';
 
-<<<<<<< HEAD
 const MAX_USER_FAILURES = 5;
 const MAX_IP_FAILURES = 20;
 const LOCKOUT_MINUTES = 15;
@@ -74,20 +69,6 @@ $news = $pdo->query(
      ORDER BY publish_date DESC
      LIMIT 10"
 )->fetchAll(PDO::FETCH_ASSOC);
-=======
-$auth = new Auth($pdo);
-$error = '';
-$newsQuery = $pdo->query("SELECT title, content, publish_date FROM announcements WHERE announcement_status='Published' AND visibility='Public' AND target_audience='All' AND publish_date<=NOW() AND (expiry_date IS NULL OR expiry_date>=NOW()) ORDER BY publish_date DESC LIMIT 10");
-$news = $newsQuery->fetchAll();
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if ($auth->login(trim($_POST['username'] ?? ''), $_POST['password'] ?? '')) {
-        header('Location: ../shared/dashboard.php');
-        exit;
-    }
-    $error = 'Incorrect username or password, or the account is inactive.';
-}
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 ?>
 <!DOCTYPE html>
 <html lang="en">
