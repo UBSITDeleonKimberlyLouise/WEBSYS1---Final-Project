@@ -150,7 +150,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>SHS Electives</h1>
+        <h1>SHS Elective Enrollment</h1>
         <p>Enroll the learners in your advisory section in their elective subjects.</p>
     </div>
 </div>

@@ -183,7 +183,7 @@ require 'includes/header.php';
 
 <div class="page-heading d-flex justify-content-between align-items-start flex-wrap gap-2">
     <div>
-        <h1>My Advisory Class</h1>
+        <h1>Advisory Class</h1>
         <p>
             <?= $section ? e($section['school_year_name'] . ' · ' . $section['grade_level'] . ' · ' . $section['section_name']) . ' · ' : '' ?>
             Grades are encoded once by subject teachers and consolidated here automatically.

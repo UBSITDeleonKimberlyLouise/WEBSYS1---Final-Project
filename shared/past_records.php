@@ -116,7 +116,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>Past Records</h1>
+        <h1>Archived Records</h1>
         <p>Records of closed school years, graduates, and learners who transferred out or dropped out.</p>
     </div>
     <?php printButton(); ?>

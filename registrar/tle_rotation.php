@@ -258,7 +258,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>Grade 7–8 TLE Groups</h1>
+        <h1>Grade 7–8 TLE Groups &amp; Rotation</h1>
         <p>
             School year <?= e($year['school_year_name'] ?? 'not set') ?>.
             <?= $manager ? 'Group your learners and assign each group a TLE component and teacher every term.' : 'Each group rotates through a TLE component every term.' ?>

@@ -193,7 +193,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>Class Setup</h1>
+        <h1>Subjects &amp; Class Schedule</h1>
         <p>Choose your class subjects, then set each subject's days, time slot and teacher.</p>
     </div>
     <?php if ($rows): ?>

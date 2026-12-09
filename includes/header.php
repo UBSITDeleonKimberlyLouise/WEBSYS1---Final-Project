@@ -9,23 +9,23 @@ $menus = [
     'Student' => [
         ['Dashboard',       '../shared/dashboard.php',              'Home'],
         ['My Profile',      '../students/student_profile.php',      'Profile'],
-        ['My Requirements', '../students/student_requirements.php', 'Requirements'],
-        ['My Schedule',     '../students/student_schedule.php',     'Schedule'],
+        ['Enrollment Requirements', '../students/student_requirements.php', 'Requirements'],
+        ['Class Schedule',  '../students/student_schedule.php',     'Schedule'],
         ['My Grades',       '../students/student_grades.php',       'Grades'],
         ['My Attendance',   '../students/student_attendance.php',   'Attendance'],
         ['Scholarships',    '../students/student_scholarships.php', 'Scholarships'],
-        ['Past Records',    '../students/student_past_records.php', 'History'],
+        ['Academic History', '../students/student_past_records.php', 'History'],
     ],
 
     'School Registrar' => [
         ['Dashboard',                   '../shared/dashboard.php',                    'Home'],
-        ['Review Parent Registrations', '../registrar/registration_review.php',       'Review'],
-        ['Enrollment Management',       '../shared/modules.php?module=enrollments',   'Enrollment'],
-        ['Requirements & Accounts',     '../registrar/registrar_requirements.php',    'Requirements'],
-        ['Re-enrollment',               '../shared/reenroll.php',                     'Enrollment'],
+        ['Online Registrations',        '../registrar/registration_review.php',       'Review'],
+        ['Grade Level Assignment',      '../shared/modules.php?module=enrollments',   'Enrollment'],
+        ['Requirements & Student Accounts', '../registrar/registrar_requirements.php',    'Requirements'],
+        ['Returning Learners',          '../shared/reenroll.php',                     'Enrollment'],
         ['Student Records',             '../registrar/student_records.php',           'Records'],
-        ['Past Records',                '../shared/past_records.php',                 'History'],
-        ['Subjects',                    '../admin/subjects.php',                      'Setup'],
+        ['Archived Records',                '../shared/past_records.php',                 'History'],
+        ['Subjects per Grade Level',                    '../admin/subjects.php',                      'Setup'],
         ['Password Reset Requests',     '../auth/password_resets.php',                'Reset'],
         ['Announcements',               '../shared/modules.php?module=announcements', 'Announcements'],
         ['Enrollment Reports',          '../admin/principal_reports.php',             'Reports'],
@@ -34,36 +34,36 @@ $menus = [
 
     'Teacher Adviser' => [
         ['Dashboard',            '../shared/dashboard.php',                   'Home'],
-        ['My Profile',           '../shared/staff_profile.php',           'Profile'],
-        ['My Advisory Class',    '../advisers/advisory_class.php',            'Advisory'],
-        ['Enroll Students',      '../shared/modules.php?module=enrollments',  'Enrollment'],
-        ['My Teaching Subjects', '../teachers/teacher_grade_entry.php',       'Grades'],
+        ['Advisory Class',       '../advisers/advisory_class.php',            'Advisory'],
+        ['Add Learners to My Section', '../shared/modules.php?module=enrollments',  'Enrollment'],
+        ['Grade Encoding',       '../teachers/teacher_grade_entry.php',       'Grades'],
         ['Daily Attendance',     '../advisers/adviser_attendance.php',        'Attendance'],
-        ['SF 2 Monthly Report',  '../admin/principal_reports.php?form=SF2',   'Reports'],
-        ['Class Setup',          '../advisers/adviser_subjects.php',          'Setup'],
-        ['My Schedule',          '../teachers/teacher_schedule.php',          'Schedule'],
-        ['Past Records',         '../advisers/adviser_past_records.php',      'History'],
+        ['SF 2 Attendance Report', '../admin/principal_reports.php?form=SF2',   'Reports'],
+        ['Subjects & Class Schedule', '../advisers/adviser_subjects.php',          'Setup'],
+        ['My Teaching Schedule', '../teachers/teacher_schedule.php',          'Schedule'],
+        ['Past Advisory Classes', '../advisers/adviser_past_records.php',      'History'],
+        ['My Profile',           '../shared/staff_profile.php',               'Profile'],
     ],
 
     'Subject Teacher' => [
         ['Dashboard',            '../shared/dashboard.php',             'Home'],
-        ['My Profile',           '../shared/staff_profile.php',     'Profile'],
-        ['My Assigned Subjects', '../teachers/teacher_grade_entry.php', 'Grades'],
-        ['My Schedule',          '../teachers/teacher_schedule.php',    'Schedule'],
-        ['Past Records',         '../teachers/teacher_past_records.php', 'History'],
+        ['Grade Encoding',       '../teachers/teacher_grade_entry.php', 'Grades'],
+        ['My Teaching Schedule', '../teachers/teacher_schedule.php',    'Schedule'],
+        ['Past Class Records',   '../teachers/teacher_past_records.php', 'History'],
+        ['My Profile',           '../shared/staff_profile.php',         'Profile'],
     ],
 
     'Guidance Counselor' => [
         ['Dashboard',          '../guidance/guidance_dashboard.php', 'Home'],
-        ['Guidance Interview', '../guidance/guidance.php',           'Assessments'],
-        ['Student Masterlist', '../guidance/guidance_students.php',  'Students'],
+        ['Guidance Interviews', '../guidance/guidance.php',           'Assessments'],
+        ['Learner Guidance Records', '../guidance/guidance_students.php',  'Students'],
         ['Announcements',      '../shared/modules.php?module=announcements', 'Announcements'],
         ['My Profile',         '../shared/staff_profile.php',        'Profile'],
     ],
 
     'Clinic Personnel' => [
         ['Dashboard',          '../shared/dashboard.php',        'Home'],
-        ['Student Masterlist', '../clinic/clinic_students.php',  'Students'],
+        ['Learner Health & Emergency Info', '../clinic/clinic_students.php',  'Students'],
         ['Announcements',      '../shared/modules.php?module=announcements', 'Announcements'],
         ['My Profile',         '../shared/staff_profile.php',    'Profile'],
     ],
@@ -71,7 +71,7 @@ $menus = [
     'School Head' => [
         ['Dashboard',             '../shared/dashboard.php',                    'Home'],
         ['Student Records',       '../registrar/student_records.php',           'Records'],
-        ['Past Records',          '../shared/past_records.php',                 'History'],
+        ['Archived Records',          '../shared/past_records.php',                 'History'],
         ['Enrollment Monitoring', '../shared/modules.php?module=enrollments',   'Enrollment'],
         ['Sections & Teachers',   '../admin/teacher_assignments.php',           'Setup'],
         ['Employee Records',      '../admin/employee_records.php',              'Staff'],
@@ -102,15 +102,16 @@ $menus = [
 
     'System Administrator' => [
         ['Dashboard',              '../shared/dashboard.php',                    'Home'],
-        ['Manage Accounts',        '../admin/manage_accounts.php',               'Accounts'],
+        ['User Accounts',          '../admin/manage_accounts.php',               'Accounts'],
         ['Employee Records',       '../admin/employee_records.php',              'Staff'],
-        ['School Year Management', '../admin/school_years.php',                  'Years'],
+        ['School Years',           '../admin/school_years.php',                  'Years'],
         ['Sections & Teachers',    '../admin/teacher_assignments.php',           'Setup'],
-        ['Subjects',               '../admin/subjects.php',                      'Setup'],
-        ['Grading & Class Schedules', '../shared/grade_corrections.php',         'Grades'],
+        ['Subjects per Grade Level',               '../admin/subjects.php',                      'Setup'],
+        ['Grading & Class Time Slots', '../shared/grade_corrections.php',         'Grades'],
         ['Student Records',        '../registrar/student_records.php',           'Records'],
-        ['Past Records',           '../shared/past_records.php',                 'History'],
+        ['Archived Records',           '../shared/past_records.php',                 'History'],
         ['Announcements',          '../shared/modules.php?module=announcements', 'Announcements'],
+        ['School Reports',         '../admin/principal_reports.php',             'Reports'],
         ['My Profile',             '../shared/staff_profile.php',                'Profile'],
     ],
 ];
@@ -119,7 +120,7 @@ foreach (['Administrative Officer', 'Administrative Assistant'] as $staffRole) {
     $menus[$staffRole][] = ['My Profile', '../shared/staff_profile.php', 'Profile'];
 }
 
-$menus['Student'][] = ['Re-enrollment', '../shared/reenroll.php', 'Enrollment'];
+$menus['Student'][] = ['Re-enrollment Request', '../shared/reenroll.php', 'Enrollment'];
 
 if ($role === 'Teacher Adviser' && isset($pdo)) {
     $advisoryGrade = $pdo->prepare(
@@ -132,9 +133,9 @@ if ($role === 'Teacher Adviser' && isset($pdo)) {
     $advisoryLevel = (string)$advisoryGrade->fetchColumn();
 
     if (in_array($advisoryLevel, ['Grade 11', 'Grade 12'], true)) {
-        array_splice($menus['Teacher Adviser'], 4, 0, [['SHS Electives', '../advisers/adviser_electives.php', 'Electives']]);
+        array_splice($menus['Teacher Adviser'], 3, 0, [['SHS Elective Enrollment', '../advisers/adviser_electives.php', 'Electives']]);
     } elseif (in_array($advisoryLevel, ['Grade 7', 'Grade 8'], true)) {
-        array_splice($menus['Teacher Adviser'], 4, 0, [['TLE Groups', '../registrar/tle_rotation.php', 'TLE']]);
+        array_splice($menus['Teacher Adviser'], 3, 0, [['TLE Groups & Rotation', '../registrar/tle_rotation.php', 'TLE']]);
     }
 }
 

@@ -2,6 +2,11 @@
     display: none !important;
 }
 
+.required-mark {
+    color: #c0392b;
+    font-weight: 700;
+}
+
 .form-select {
     padding-right: 34px;
     background-position: right 11px center;

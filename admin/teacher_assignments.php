@@ -206,7 +206,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        flashRedirect($back, 'danger', $e->getMessage());
+        $reopen = $action === 'save_section' ? (!empty($_POST['section_id']) ? '&edit=' . (int)$_POST['section_id'] . '#section-' . (int)$_POST['section_id'] : '&add=1') : '';
+        flashRedirect($back . $reopen, 'danger', $e->getMessage());
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();

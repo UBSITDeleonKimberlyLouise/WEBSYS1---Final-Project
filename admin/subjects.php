@@ -207,7 +207,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>Subjects</h1>
+        <h1>Subjects per Grade Level</h1>
         <p>Add or remove the subjects offered in each grade level. Advisers choose from these in Class Setup.</p>
     </div>
 </div>

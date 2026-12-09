@@ -1,6 +1,215 @@
 (function () {
     'use strict';
 
+    var STORE_KEY = 'eltnhs-form-memory';
+    var MAX_AGE = 120000;
+    var SKIP_TYPES = ['hidden', 'password', 'file', 'submit', 'button', 'reset', 'image'];
+
+    function signature(form) {
+        var action = new URL(form.getAttribute('action') || window.location.pathname, window.location.href).pathname;
+        var hidden = Array.prototype.filter.call(form.elements, function (el) {
+            return el.type === 'hidden' && el.name && el.name !== 'csrf_token';
+        }).map(function (el) {
+            return el.name + '=' + el.value;
+        }).sort();
+        return action + '|' + hidden.join('&');
+    }
+
+    function rememberForm(form) {
+        if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') {
+            return;
+        }
+        var values = {};
+        Array.prototype.forEach.call(form.elements, function (el) {
+            if (!el.name || el.disabled || SKIP_TYPES.indexOf(el.type) !== -1) {
+                return;
+            }
+            values[el.name] = values[el.name] || [];
+            if (el.type === 'checkbox' || el.type === 'radio') {
+                if (el.checked) {
+                    values[el.name].push(el.value);
+                }
+            } else if (el.multiple) {
+                Array.prototype.forEach.call(el.selectedOptions, function (option) {
+                    values[el.name].push(option.value);
+                });
+            } else {
+                values[el.name].push(el.value);
+            }
+        });
+        try {
+            sessionStorage.setItem(STORE_KEY, JSON.stringify({
+                page: window.location.pathname,
+                signature: signature(form),
+                values: values,
+                at: Date.now()
+            }));
+        } catch (error) {}
+    }
+
+    function pageHasError() {
+        return !!document.querySelector('.main-content .alert-danger, body > .container .alert-danger, .alert-danger');
+    }
+
+    function fireChange(el) {
+        if (!el.hasAttribute('onchange')) {
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+
+    function restoreForm(saved) {
+        var forms = Array.prototype.filter.call(document.forms, function (form) {
+            return signature(form) === saved.signature;
+        });
+        if (!forms.length) {
+            return;
+        }
+        var form = forms[0];
+        var pending = [];
+        var seen = {};
+
+        Array.prototype.forEach.call(form.elements, function (el) {
+            if (!el.name || SKIP_TYPES.indexOf(el.type) !== -1 || !(el.name in saved.values)) {
+                return;
+            }
+            var values = saved.values[el.name];
+            if (el.type === 'checkbox' || el.type === 'radio') {
+                var checked = values.indexOf(el.value) !== -1;
+                if (el.checked !== checked) {
+                    el.checked = checked;
+                    fireChange(el);
+                }
+            } else if (el.multiple) {
+                Array.prototype.forEach.call(el.options, function (option) {
+                    option.selected = values.indexOf(option.value) !== -1;
+                });
+            } else {
+                var index = seen[el.name] || 0;
+                seen[el.name] = index + 1;
+                var value = values[index] !== undefined ? values[index] : '';
+                if (el.tagName === 'SELECT') {
+                    pending.push({ el: el, value: value });
+                } else {
+                    el.value = value;
+                }
+            }
+        });
+
+        var attempts = 0;
+        (function applySelects() {
+            pending = pending.filter(function (item) {
+                var exists = Array.prototype.some.call(item.el.options, function (option) {
+                    return option.value === item.value;
+                });
+                if (!exists) {
+                    return true;
+                }
+                if (item.el.value !== item.value) {
+                    item.el.value = item.value;
+                    fireChange(item.el);
+                }
+                return false;
+            });
+            if (pending.length && attempts++ < 40) {
+                setTimeout(applySelects, 150);
+            }
+        })();
+
+        var parent = form.parentElement;
+        while (parent) {
+            if (parent.tagName === 'DETAILS') {
+                parent.open = true;
+            }
+            parent = parent.parentElement;
+        }
+
+        setTimeout(function () {
+            Array.prototype.forEach.call(form.querySelectorAll('[required]'), function (field) {
+                if (!field.disabled && SKIP_TYPES.indexOf(field.type) === -1 && !field.checkValidity()) {
+                    field.classList.add('is-invalid');
+                    field.addEventListener('input', function () { field.classList.remove('is-invalid'); }, { once: true });
+                    field.addEventListener('change', function () { field.classList.remove('is-invalid'); }, { once: true });
+                }
+            });
+        }, 700);
+    }
+
+    function colorTextMarks(root) {
+        Array.prototype.forEach.call(root.querySelectorAll('label, .form-label'), function (label) {
+            if (label.querySelector('.required-mark')) {
+                return;
+            }
+            var walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+            var last = null;
+            while (walker.nextNode()) {
+                if (walker.currentNode.nodeValue.trim() !== '') {
+                    last = walker.currentNode;
+                }
+            }
+            if (!last || !/\*\s*$/.test(last.nodeValue)) {
+                return;
+            }
+            last.nodeValue = last.nodeValue.replace(/\s*\*\s*$/, '');
+            var mark = document.createElement('span');
+            mark.className = 'required-mark';
+            mark.setAttribute('aria-hidden', 'true');
+            mark.textContent = ' *';
+            last.parentNode.insertBefore(mark, last.nextSibling);
+        });
+    }
+
+    function markRequired(root) {
+        Array.prototype.forEach.call(root.querySelectorAll('input[required], select[required], textarea[required]'), function (field) {
+            if (field.type === 'hidden') {
+                return;
+            }
+            var label = null;
+            if (field.id) {
+                label = document.querySelector('label[for="' + CSS.escape(field.id) + '"]');
+            }
+            if (!label) {
+                label = field.closest('label');
+            }
+            if (!label && field.parentElement) {
+                label = field.parentElement.querySelector('.form-label, label');
+                if (label && label.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_PRECEDING) {
+                    label = null;
+                }
+            }
+            if (!label || label.querySelector('.required-mark') || /\*\s*$/.test(label.textContent)) {
+                return;
+            }
+            var mark = document.createElement('span');
+            mark.className = 'required-mark';
+            mark.setAttribute('aria-hidden', 'true');
+            mark.textContent = ' *';
+            label.appendChild(mark);
+        });
+    }
+
+    document.addEventListener('submit', function (event) {
+        if (event.target.tagName === 'FORM') {
+            rememberForm(event.target);
+        }
+    }, true);
+
+    var saved = null;
+    try {
+        saved = JSON.parse(sessionStorage.getItem(STORE_KEY) || 'null');
+        sessionStorage.removeItem(STORE_KEY);
+    } catch (error) {}
+
+    colorTextMarks(document);
+    markRequired(document);
+
+    if (saved && saved.page === window.location.pathname && Date.now() - saved.at < MAX_AGE && pageHasError()) {
+        restoreForm(saved);
+    }
+})();
+
+(function () {
+    'use strict';
+
     var modal = document.querySelector('[data-print-modal]');
     var frame = document.querySelector('[data-print-frame]');
 

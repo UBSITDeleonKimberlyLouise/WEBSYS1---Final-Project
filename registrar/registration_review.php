@@ -264,7 +264,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>Review Parent Registrations</h1>
+        <h1>Online Registrations</h1>
         <p>Step 2 of enrollment: verify new learners' registrations. Approved learners move to Prospective Enrollees for sectioning.</p>
     </div>
 </div>

@@ -211,7 +211,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>School Year Management</h1>
+        <h1>School Years</h1>
         <p>Only one school year is current at a time. Close it when the year ends; its records move to Past Records.</p>
     </div>
 </div>

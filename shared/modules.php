@@ -513,7 +513,7 @@ $editStudent = ($module === 'students' && $lookupLrn !== '')
         <h1>
             <?= e([
                 "students" => "Student Registration",
-                "enrollments" => "Enrollment Management",
+                "enrollments" => ["School Registrar" => "Grade Level Assignment", "Teacher Adviser" => "Add Learners to My Section"][$role] ?? "Enrollment Monitoring",
                 "records" => "Student Records",
                 "announcements" => "Announcements",
                 "reports" => "Reports"

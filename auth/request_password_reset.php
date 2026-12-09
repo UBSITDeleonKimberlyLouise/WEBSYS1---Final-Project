@@ -76,6 +76,7 @@ unset($_SESSION['reset_flash']);
     <title>Forgot Password | ELTNHS School Portal</title>
     <link href="../assets/bootstrap.min.css" rel="stylesheet">
     <link href="../assets/style.css" rel="stylesheet">
+    <link href="../assets/portal.css" rel="stylesheet">
 </head>
 <body class="login-page">
     <main class="container login-container">
@@ -101,5 +102,6 @@ unset($_SESSION['reset_flash']);
             <div class="mt-3 text-center"><a href="login.php">Back to login</a></div>
         </section>
     </main>
+<script src="../assets/portal.js"></script>
 </body>
 </html>

@@ -41,7 +41,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>My Schedule</h1>
+        <h1>Class Schedule</h1>
         <p>Your subjects and class schedule for the current school year.</p>
     </div>
     <?php if ($rows): ?>

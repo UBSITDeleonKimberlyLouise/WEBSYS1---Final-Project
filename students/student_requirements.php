@@ -57,7 +57,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>My Requirements</h1>
+        <h1>Enrollment Requirements</h1>
         <p>Upload your enrollment documents and check their verification status.</p>
     </div>
 </div>

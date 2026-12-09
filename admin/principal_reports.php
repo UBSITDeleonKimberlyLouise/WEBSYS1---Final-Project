@@ -7,7 +7,7 @@ require_once 'dbconn.php';
 require_once 'includes/functions.php';
 require_once 'includes/school_info.php';
 
-requireRole(['School Head', 'School Registrar', 'Teacher Adviser']);
+requireRole(['System Administrator', 'School Head', 'School Registrar', 'Teacher Adviser']);
 
 $role      = $_SESSION['role'] ?? '';
 $isAdviser = $role === 'Teacher Adviser';
@@ -67,7 +67,8 @@ function totalRow(array $rows, array $sumKeys, array $labels): array
 $isRegistrar = $role === 'School Registrar';
 $allowedForms = match ($role) {
     'Teacher Adviser'  => ['SF2'],
-    'School Registrar' => ['SF1', 'SF5', 'STATS', 'POP'],
+    'School Registrar'     => ['SF1', 'SF5', 'STATS', 'POP'],
+    'System Administrator' => ['SF2', 'SF4', 'SF1', 'SF5'],
     default            => array_keys($reports),
 };
 $reportGroups = array_filter(array_map(
@@ -620,7 +621,9 @@ require 'includes/header.php';
                 ? e($reports[$form]['description'])
                 : ($isRegistrar
                     ? 'Registration applications, guidance interviews, enrollment statistics, student population and reference lists for SF 1 and SF 5.'
-                    : 'Generate school forms and enrollment reports from the records encoded in the portal. SF 1, SF 5 and SF 6 are submitted through LIS.') ?>
+                    : ($role === 'System Administrator'
+                        ? 'Generate school forms from the records encoded in the portal. SF 1, SF 5 and SF 6 are submitted through LIS.'
+                        : 'Generate school forms and enrollment reports from the records encoded in the portal. SF 1, SF 5 and SF 6 are submitted through LIS.')) ?>
         </p>
     </div>
     <div class="d-flex gap-2">
@@ -910,7 +913,7 @@ require 'includes/header.php';
                     <?php if (!$sf2['firstFriday']): ?>
                         <p class="small text-muted mt-1 mb-0 no-print">
                             Enrolment as of the first Friday needs the school year's start date.
-                            Ask the Administrator to add it in School Year Management.
+                            <?php if ($role === 'System Administrator'): ?><a href="school_years.php">Add it in School Year Management</a>.<?php else: ?>Ask the Administrator to add it in School Year Management.<?php endif; ?>
                         </p>
                     <?php endif; ?>
                 </div>

@@ -152,7 +152,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>My Schedule</h1>
+        <h1>My Teaching Schedule</h1>
 
         <p>
             <?= $role === 'Teacher Adviser'

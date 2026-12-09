@@ -530,7 +530,7 @@ if ($embedded): ?>
     require 'includes/header.php'; ?>
 <div class="page-heading">
     <div>
-        <h1>Requirements &amp; Accounts</h1>
+        <h1>Requirements &amp; Student Accounts</h1>
         <p>Verify each learner's documents, assign a section, and finalize official enrollment.</p>
     </div>
 </div>
@@ -952,6 +952,7 @@ if ($embedded): ?>
 <?php endif; ?>
 
 <?php if ($embedded): ?>
+<script src="../assets/portal.js"></script>
 <script src="../assets/bootstrap.bundle.min.js"></script>
 </body>
 </html>

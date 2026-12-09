@@ -212,7 +212,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>Manage Accounts</h1>
+        <h1>User Accounts</h1>
         <p>Create employee logins, change office roles, reset passwords, and archive or restore access.</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">

@@ -35,7 +35,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>Past Records</h1>
+        <h1>Academic History</h1>
         <p>Your completed school years, results and grades · Read-only</p>
     </div>
 </div>

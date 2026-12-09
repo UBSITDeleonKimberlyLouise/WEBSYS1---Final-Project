@@ -217,7 +217,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>Re-enrollment</h1>
+        <h1><?= ($_SESSION['role'] ?? '') === 'Student' ? 'Re-enrollment Request' : 'Returning Learners' ?></h1>
         <p>Use existing student records for the current school year.</p>
     </div>
 </div>

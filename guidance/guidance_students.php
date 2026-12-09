@@ -61,7 +61,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>Student Masterlist</h1>
+        <h1>Learner Guidance Records</h1>
         <p>Search a learner to see their profile, enrollment history and past interview results.</p>
     </div>
 </div>

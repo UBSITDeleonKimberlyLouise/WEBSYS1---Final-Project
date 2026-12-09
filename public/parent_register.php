@@ -329,6 +329,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <title>Student Registration | ELTNHS</title>
     <link href="../assets/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="../assets/style.css">
+    <link rel="stylesheet" href="../assets/portal.css">
 </head>
 <body>
 
@@ -723,5 +724,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </div>
 
 <script src="../assets/ph-address.js"></script>
+<script src="../assets/portal.js"></script>
 </body>
 </html>

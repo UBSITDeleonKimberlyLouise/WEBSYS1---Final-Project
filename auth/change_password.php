@@ -48,6 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <title>Change Password | ELTNHS School Portal</title>
     <link href="../assets/bootstrap.min.css" rel="stylesheet">
     <link href="../assets/style.css" rel="stylesheet">
+    <link href="../assets/portal.css" rel="stylesheet">
 </head>
 <body class="login-page">
     <main class="container login-container">
@@ -96,5 +97,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
         </section>
     </main>
+<script src="../assets/portal.js"></script>
 </body>
 </html>

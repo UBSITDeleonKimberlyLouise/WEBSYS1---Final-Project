@@ -412,10 +412,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             error_log('Scholarship action failed: ' . $e->getMessage());
         }
         $redirect = $back;
-        foreach (['edit_program', 'edit_provider'] as $key) {
-            if (!empty($_POST[str_replace('edit_', '', $key) . '_id'])) {
-                $redirect .= '&' . $key . '=' . (int)$_POST[str_replace('edit_', '', $key) . '_id'];
+        if ($action === 'save_program') {
+            $redirect .= !empty($_POST['program_id']) ? '&edit_program=' . (int)$_POST['program_id'] : '&new_program=1';
+            $redirect .= '#program-form';
+        } elseif ($action === 'save_provider') {
+            $redirect .= !empty($_POST['provider_id']) ? '&edit_provider=' . (int)$_POST['provider_id'] : '&new_provider=1';
+            $redirect .= '#provider-form';
+        } elseif (in_array($action, ['verify_document', 'update_application'], true)) {
+            $openId = (int)($_POST['application_id'] ?? 0);
+            if (!$openId && !empty($_POST['application_document_id'])) {
+                $q = $pdo->prepare('SELECT application_id FROM scholarship_application_documents WHERE application_document_id = ?');
+                $q->execute([(int)$_POST['application_document_id']]);
+                $openId = (int)$q->fetchColumn();
             }
+            $redirect .= $openId ? '&open=' . $openId : '';
         }
         flashRedirect($redirect, 'danger', $e instanceof PDOException ? 'Unable to save. Check that the database update (alter_tables.sql) was applied.' : $e->getMessage());
     }

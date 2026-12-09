@@ -62,7 +62,7 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>Student Masterlist</h1>
+        <h1>Learner Health &amp; Emergency Info</h1>
         <p>Emergency contacts for currently enrolled learners. Search by LRN or name; up to 25 matches are shown.</p>
     </div>
 </div>
