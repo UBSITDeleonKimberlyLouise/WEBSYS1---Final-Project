@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: Dec 09, 2026 at 02:57 PM
+-- Generation Time: Dec 09, 2026 at 04:14 PM
 -- Server version: 10.4.32-MariaDB
 -- PHP Version: 8.2.12
 
@@ -40,6 +40,13 @@ CREATE TABLE `announcements` (
   `posted_by` int(11) DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `announcements`
+--
+
+INSERT INTO `announcements` (`announcement_id`, `title`, `content`, `announcement_category`, `target_audience`, `visibility`, `publish_date`, `expiry_date`, `announcement_status`, `posted_by`, `created_at`) VALUES
+(1, 'Scholarship: Angat Buhay Scholarship (deadline Dec 29)', 'The Angat Buhay Scholarship scholarship is now accepting applications from December 10, 2026 until December 29, 2026.\n\nWho can apply:\n- Grade level: any\n- General average of at least 85.00 in the last school year\n- Officially enrolled this school year\n\nBenefits: 5,000 pesos allowance per term\n\nOpen Scholarships in the student portal to check your eligibility and apply.', 'Scholarship', 'Students', 'Internal', '2026-12-09 22:33:22', '2026-12-29 23:59:59', 'Published', 15, '2026-12-09 14:33:22');
 
 -- --------------------------------------------------------
 
@@ -476,6 +483,13 @@ CREATE TABLE `scholarship_programs` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Dumping data for table `scholarship_programs`
+--
+
+INSERT INTO `scholarship_programs` (`program_id`, `provider_id`, `program_name`, `description`, `eligibility_criteria`, `eligible_grades`, `min_general_average`, `requires_4ps`, `renewal_min_average`, `required_documents`, `benefits`, `available_slots`, `application_start`, `application_deadline`, `application_method`, `external_application_url`, `program_status`, `created_by`, `created_at`) VALUES
+(1, 1, 'Angat Buhay Scholarship', NULL, NULL, NULL, 85.00, 0, 85.00, 'PSA Birth Certificate\nCopy of Report Card', '5,000 pesos allowance per term', 10, '2026-12-10', '2026-12-29', 'School Managed', NULL, 'Published', 15, '2026-12-09 14:33:22');
+
 -- --------------------------------------------------------
 
 --
@@ -494,6 +508,13 @@ CREATE TABLE `scholarship_providers` (
   `created_by` int(11) DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `scholarship_providers`
+--
+
+INSERT INTO `scholarship_providers` (`provider_id`, `provider_name`, `provider_type`, `contact_person`, `contact_number`, `email`, `website_url`, `provider_status`, `created_by`, `created_at`) VALUES
+(1, 'Angat Buhay', 'NGO', 'Lanie Reyes', '0958745816', 'angatbuhayreyes@gmail.com', NULL, 'Active', 15, '2026-12-09 14:03:56');
 
 -- --------------------------------------------------------
 
@@ -974,7 +995,7 @@ INSERT INTO `users` (`user_id`, `username`, `password_hash`, `role`, `account_st
 (11, 'demo_teacher2', '$2y$10$6TkayeJkGcXoyt5MZaVgLOp5mtXoFUukwDNcpV1lNxBBz1bpO2iiO', 'Teacher Adviser', 'Active', 0, '2026-12-08 20:07:33', 1, '2026-12-08 12:07:33'),
 (12, 'demo_guidance', '$2y$10$fDyZf.tDH4QF5MJwAKnBkuIyR3HV5kuDbRf47/B43HXQgeNnkTjeu', 'Guidance Counselor', 'Active', 0, '2026-12-08 20:17:19', 1, '2026-12-08 12:17:19'),
 (13, '202612345677', '$2y$10$N9DcsDYo1Bxy3/HYlJLEiOv4dJFCA/Jhj27lZ2JR.7dhdWxwr3srG', 'Student', 'Active', 0, '2026-12-09 20:54:32', 8, '2026-12-08 13:03:12'),
-(14, 'demo_teacher3', '$2y$10$Xj1Hv9Yh7UugSvWXAAGf.eba1QAC3jzO3bgXj2v0CsfarKZuySxhq', 'Subject Teacher', 'Active', 1, '2026-12-09 19:21:36', 1, '2026-12-09 11:21:36'),
+(14, 'demo_teacher3', '$2y$10$M0XtgabXJs/XV1NLpvqDkepBIl5H2CZ874D8K0rkUVXaaBOOiacGq', 'Subject Teacher', 'Active', 0, '2026-12-09 19:21:36', 1, '2026-12-09 11:21:36'),
 (15, 'demo_scoordinator', '$2y$10$IA7OPqInHZ4zFO9QKH41Keq8H.PBfbRZsnRlQ6cFg71DyuXPZncMC', 'Scholarship Coordinator', 'Active', 0, '2026-12-09 21:52:09', 1, '2026-12-09 13:52:09');
 
 -- --------------------------------------------------------
@@ -1349,7 +1370,7 @@ ALTER TABLE `user_notifications`
 -- AUTO_INCREMENT for table `announcements`
 --
 ALTER TABLE `announcements`
-  MODIFY `announcement_id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `announcement_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `assistance_distributions`
@@ -1469,13 +1490,13 @@ ALTER TABLE `scholarship_awards`
 -- AUTO_INCREMENT for table `scholarship_programs`
 --
 ALTER TABLE `scholarship_programs`
-  MODIFY `program_id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `program_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `scholarship_providers`
 --
 ALTER TABLE `scholarship_providers`
-  MODIFY `provider_id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `provider_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `school_years`
