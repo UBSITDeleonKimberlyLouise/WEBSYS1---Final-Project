@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: Dec 09, 2026 at 02:17 PM
+-- Generation Time: Dec 09, 2026 at 02:57 PM
 -- Server version: 10.4.32-MariaDB
 -- PHP Version: 8.2.12
 
@@ -31,13 +31,30 @@ CREATE TABLE `announcements` (
   `announcement_id` int(11) NOT NULL,
   `title` varchar(160) NOT NULL,
   `content` text NOT NULL,
-  `announcement_category` enum('Enrollment','School','General') NOT NULL DEFAULT 'General',
+  `announcement_category` enum('Enrollment','School','Scholarship','General') NOT NULL DEFAULT 'General',
   `target_audience` enum('All','Students','Teachers','Registrar','Subject Teachers','Teacher Advisers','Office Staff','School Head') NOT NULL DEFAULT 'All',
   `visibility` enum('Public','Internal') NOT NULL DEFAULT 'Internal',
   `publish_date` datetime NOT NULL,
   `expiry_date` datetime DEFAULT NULL,
   `announcement_status` enum('Draft','Published','Archived') NOT NULL DEFAULT 'Draft',
   `posted_by` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `assistance_distributions`
+--
+
+CREATE TABLE `assistance_distributions` (
+  `distribution_id` int(11) NOT NULL,
+  `award_id` int(11) NOT NULL,
+  `distribution_date` date NOT NULL,
+  `assistance_description` varchar(180) NOT NULL,
+  `quantity_or_coverage` varchar(120) DEFAULT NULL,
+  `remarks` varchar(255) DEFAULT NULL,
+  `recorded_by` int(11) DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -378,6 +395,109 @@ CREATE TABLE `reenrollment_requests` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `scholarship_applications`
+--
+
+CREATE TABLE `scholarship_applications` (
+  `application_id` int(11) NOT NULL,
+  `program_id` int(11) NOT NULL,
+  `student_lrn` varchar(15) NOT NULL,
+  `application_date` date NOT NULL,
+  `application_status` enum('Pending','For Verification','Verified','Submitted to Provider','Approved','Rejected','Withdrawn') NOT NULL DEFAULT 'Pending',
+  `decision_date` date DEFAULT NULL,
+  `decision_reference` varchar(100) DEFAULT NULL,
+  `remarks` varchar(500) DEFAULT NULL,
+  `processed_by` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `scholarship_application_documents`
+--
+
+CREATE TABLE `scholarship_application_documents` (
+  `application_document_id` int(11) NOT NULL,
+  `application_id` int(11) NOT NULL,
+  `document_name` varchar(120) NOT NULL,
+  `file_path` varchar(255) DEFAULT NULL,
+  `verification_status` enum('Not Submitted','Pending','Accepted','Rejected') NOT NULL DEFAULT 'Pending',
+  `remarks` varchar(255) DEFAULT NULL,
+  `verified_by` int(11) DEFAULT NULL,
+  `verified_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `scholarship_awards`
+--
+
+CREATE TABLE `scholarship_awards` (
+  `award_id` int(11) NOT NULL,
+  `application_id` int(11) NOT NULL,
+  `award_start_date` date DEFAULT NULL,
+  `award_end_date` date DEFAULT NULL,
+  `award_status` enum('Active','For Renewal','Renewed','Completed','Discontinued') NOT NULL DEFAULT 'Active',
+  `renewal_eligibility` enum('Pending','Eligible','Not Eligible','Not Applicable') NOT NULL DEFAULT 'Pending',
+  `renewal_note` varchar(255) DEFAULT NULL,
+  `renewal_checked_at` datetime DEFAULT NULL,
+  `academic_performance_remarks` varchar(500) DEFAULT NULL,
+  `recorded_by` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `scholarship_programs`
+--
+
+CREATE TABLE `scholarship_programs` (
+  `program_id` int(11) NOT NULL,
+  `provider_id` int(11) NOT NULL,
+  `program_name` varchar(160) NOT NULL,
+  `description` text DEFAULT NULL,
+  `eligibility_criteria` text DEFAULT NULL,
+  `eligible_grades` varchar(120) DEFAULT NULL,
+  `min_general_average` decimal(5,2) DEFAULT NULL,
+  `requires_4ps` tinyint(1) NOT NULL DEFAULT 0,
+  `renewal_min_average` decimal(5,2) DEFAULT NULL,
+  `required_documents` text DEFAULT NULL,
+  `benefits` text DEFAULT NULL,
+  `available_slots` smallint(5) UNSIGNED DEFAULT NULL,
+  `application_start` date DEFAULT NULL,
+  `application_deadline` date DEFAULT NULL,
+  `application_method` enum('School Managed','External Provider') NOT NULL DEFAULT 'School Managed',
+  `external_application_url` varchar(255) DEFAULT NULL,
+  `program_status` enum('Draft','Published','Closed','Archived') NOT NULL DEFAULT 'Draft',
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `scholarship_providers`
+--
+
+CREATE TABLE `scholarship_providers` (
+  `provider_id` int(11) NOT NULL,
+  `provider_name` varchar(180) NOT NULL,
+  `provider_type` varchar(80) DEFAULT NULL,
+  `contact_person` varchar(120) DEFAULT NULL,
+  `contact_number` varchar(30) DEFAULT NULL,
+  `email` varchar(120) DEFAULT NULL,
+  `website_url` varchar(255) DEFAULT NULL,
+  `provider_status` enum('Active','Inactive') NOT NULL DEFAULT 'Active',
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `school_years`
 --
 
@@ -494,7 +614,8 @@ INSERT INTO `staff_profiles` (`user_id`, `employee_number`, `first_name`, `middl
 (9, '112233445566', 'Evelyn', 'Munoz', 'Reyes', NULL, NULL, NULL, NULL, NULL, NULL, '555 Beckel, La Trinidad', '098754261458', 'ereyes@gmail.com', NULL, NULL, NULL, 'Active', '2026-12-08 12:00:25'),
 (11, '77889944522', 'Paula', 'Hernandez', 'Bautista', NULL, NULL, NULL, NULL, NULL, NULL, '11 Beckel, La Trinidad', '09564821475', 'pbautista@gmail.com', NULL, NULL, NULL, 'Active', '2026-12-08 12:07:33'),
 (12, '2233554466', 'Andy', 'Miranda', 'Cruz', NULL, NULL, NULL, NULL, NULL, NULL, '254 Beckel, La Trinidad', '09874563221', 'acruz@gmail.com', NULL, NULL, NULL, 'Active', '2026-12-08 12:17:19'),
-(14, '22554477881', 'Hydi', 'Santos', 'Toyeng', '78', 'Sitio Street', 'Beckel', 'La Trinidad', 'Benguet', '2156', '78, Sitio Street, Beckel, La Trinidad, Benguet 2156', '09578456628', 'htoyeng@gmail.com', 'Mina Toyeng', 'Mother', '095478521454', 'Active', '2026-12-09 11:21:36');
+(14, '22554477881', 'Hydi', 'Santos', 'Toyeng', '78', 'Sitio Street', 'Beckel', 'La Trinidad', 'Benguet', '2156', '78, Sitio Street, Beckel, La Trinidad, Benguet 2156', '09578456628', 'htoyeng@gmail.com', 'Mina Toyeng', 'Mother', '095478521454', 'Active', '2026-12-09 11:21:36'),
+(15, '22448751847', 'Linda', 'Basta', 'Manga', '65', 'KM 6', 'Ambiong', 'La Trinidad', 'Benguet', '2145', '65, KM 6, Ambiong, La Trinidad, Benguet 2145', '09854785524', 'lmanga@gmail.com', 'Noel Manga', 'Spouse', '09532145878', 'Active', '2026-12-09 13:52:09');
 
 -- --------------------------------------------------------
 
@@ -832,7 +953,7 @@ CREATE TABLE `users` (
   `user_id` int(11) NOT NULL,
   `username` varchar(50) NOT NULL,
   `password_hash` varchar(255) NOT NULL,
-  `role` enum('System Administrator','School Head','School Registrar','Administrative Officer','Administrative Assistant','Subject Teacher','Teacher Adviser','Guidance Counselor','Clinic Personnel','Student') NOT NULL,
+  `role` enum('System Administrator','School Head','School Registrar','Administrative Officer','Administrative Assistant','Subject Teacher','Teacher Adviser','Guidance Counselor','Clinic Personnel','Scholarship Coordinator','Student') NOT NULL,
   `account_status` enum('Active','Inactive','Locked','Alumni') NOT NULL DEFAULT 'Active',
   `must_change_password` tinyint(1) NOT NULL DEFAULT 0,
   `credentials_issued_at` datetime DEFAULT NULL,
@@ -853,7 +974,8 @@ INSERT INTO `users` (`user_id`, `username`, `password_hash`, `role`, `account_st
 (11, 'demo_teacher2', '$2y$10$6TkayeJkGcXoyt5MZaVgLOp5mtXoFUukwDNcpV1lNxBBz1bpO2iiO', 'Teacher Adviser', 'Active', 0, '2026-12-08 20:07:33', 1, '2026-12-08 12:07:33'),
 (12, 'demo_guidance', '$2y$10$fDyZf.tDH4QF5MJwAKnBkuIyR3HV5kuDbRf47/B43HXQgeNnkTjeu', 'Guidance Counselor', 'Active', 0, '2026-12-08 20:17:19', 1, '2026-12-08 12:17:19'),
 (13, '202612345677', '$2y$10$N9DcsDYo1Bxy3/HYlJLEiOv4dJFCA/Jhj27lZ2JR.7dhdWxwr3srG', 'Student', 'Active', 0, '2026-12-09 20:54:32', 8, '2026-12-08 13:03:12'),
-(14, 'demo_teacher3', '$2y$10$Xj1Hv9Yh7UugSvWXAAGf.eba1QAC3jzO3bgXj2v0CsfarKZuySxhq', 'Subject Teacher', 'Active', 1, '2026-12-09 19:21:36', 1, '2026-12-09 11:21:36');
+(14, 'demo_teacher3', '$2y$10$Xj1Hv9Yh7UugSvWXAAGf.eba1QAC3jzO3bgXj2v0CsfarKZuySxhq', 'Subject Teacher', 'Active', 1, '2026-12-09 19:21:36', 1, '2026-12-09 11:21:36'),
+(15, 'demo_scoordinator', '$2y$10$IA7OPqInHZ4zFO9QKH41Keq8H.PBfbRZsnRlQ6cFg71DyuXPZncMC', 'Scholarship Coordinator', 'Active', 0, '2026-12-09 21:52:09', 1, '2026-12-09 13:52:09');
 
 -- --------------------------------------------------------
 
@@ -890,6 +1012,13 @@ INSERT INTO `user_notifications` (`notification_id`, `user_id`, `title`, `messag
 ALTER TABLE `announcements`
   ADD PRIMARY KEY (`announcement_id`),
   ADD KEY `posted_by` (`posted_by`);
+
+--
+-- Indexes for table `assistance_distributions`
+--
+ALTER TABLE `assistance_distributions`
+  ADD PRIMARY KEY (`distribution_id`),
+  ADD KEY `idx_assistance_award` (`award_id`);
 
 --
 -- Indexes for table `class_sections`
@@ -1021,6 +1150,41 @@ ALTER TABLE `reenrollment_requests`
   ADD PRIMARY KEY (`request_id`),
   ADD UNIQUE KEY `uq_reenroll_student_year` (`student_lrn`,`school_year_id`),
   ADD KEY `idx_reenroll_year_status` (`school_year_id`,`request_status`);
+
+--
+-- Indexes for table `scholarship_applications`
+--
+ALTER TABLE `scholarship_applications`
+  ADD PRIMARY KEY (`application_id`),
+  ADD UNIQUE KEY `uq_scholarship_application` (`program_id`,`student_lrn`),
+  ADD KEY `idx_scholarship_applications_lrn` (`student_lrn`);
+
+--
+-- Indexes for table `scholarship_application_documents`
+--
+ALTER TABLE `scholarship_application_documents`
+  ADD PRIMARY KEY (`application_document_id`),
+  ADD KEY `idx_scholarship_documents_application` (`application_id`);
+
+--
+-- Indexes for table `scholarship_awards`
+--
+ALTER TABLE `scholarship_awards`
+  ADD PRIMARY KEY (`award_id`),
+  ADD UNIQUE KEY `uq_scholarship_award_application` (`application_id`);
+
+--
+-- Indexes for table `scholarship_programs`
+--
+ALTER TABLE `scholarship_programs`
+  ADD PRIMARY KEY (`program_id`),
+  ADD KEY `idx_scholarship_programs_provider` (`provider_id`);
+
+--
+-- Indexes for table `scholarship_providers`
+--
+ALTER TABLE `scholarship_providers`
+  ADD PRIMARY KEY (`provider_id`);
 
 --
 -- Indexes for table `school_years`
@@ -1188,6 +1352,12 @@ ALTER TABLE `announcements`
   MODIFY `announcement_id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT for table `assistance_distributions`
+--
+ALTER TABLE `assistance_distributions`
+  MODIFY `distribution_id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `class_sections`
 --
 ALTER TABLE `class_sections`
@@ -1197,7 +1367,7 @@ ALTER TABLE `class_sections`
 -- AUTO_INCREMENT for table `class_time_slots`
 --
 ALTER TABLE `class_time_slots`
-  MODIFY `slot_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=25;
+  MODIFY `slot_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=33;
 
 --
 -- AUTO_INCREMENT for table `elective_clusters`
@@ -1278,6 +1448,36 @@ ALTER TABLE `reenrollment_requests`
   MODIFY `request_id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT for table `scholarship_applications`
+--
+ALTER TABLE `scholarship_applications`
+  MODIFY `application_id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `scholarship_application_documents`
+--
+ALTER TABLE `scholarship_application_documents`
+  MODIFY `application_document_id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `scholarship_awards`
+--
+ALTER TABLE `scholarship_awards`
+  MODIFY `award_id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `scholarship_programs`
+--
+ALTER TABLE `scholarship_programs`
+  MODIFY `program_id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `scholarship_providers`
+--
+ALTER TABLE `scholarship_providers`
+  MODIFY `provider_id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `school_years`
 --
 ALTER TABLE `school_years`
@@ -1347,7 +1547,7 @@ ALTER TABLE `tle_group_rotations`
 -- AUTO_INCREMENT for table `users`
 --
 ALTER TABLE `users`
-  MODIFY `user_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=15;
+  MODIFY `user_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=16;
 
 --
 -- AUTO_INCREMENT for table `user_notifications`
@@ -1364,6 +1564,12 @@ ALTER TABLE `user_notifications`
 --
 ALTER TABLE `announcements`
   ADD CONSTRAINT `announcements_ibfk_1` FOREIGN KEY (`posted_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL;
+
+--
+-- Constraints for table `assistance_distributions`
+--
+ALTER TABLE `assistance_distributions`
+  ADD CONSTRAINT `fk_assistance_award` FOREIGN KEY (`award_id`) REFERENCES `scholarship_awards` (`award_id`);
 
 --
 -- Constraints for table `class_sections`
@@ -1444,6 +1650,30 @@ ALTER TABLE `official_daily_attendance`
 ALTER TABLE `password_reset_requests`
   ADD CONSTRAINT `password_reset_requests_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE,
   ADD CONSTRAINT `password_reset_requests_ibfk_2` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL;
+
+--
+-- Constraints for table `scholarship_applications`
+--
+ALTER TABLE `scholarship_applications`
+  ADD CONSTRAINT `fk_scholarship_applications_program` FOREIGN KEY (`program_id`) REFERENCES `scholarship_programs` (`program_id`);
+
+--
+-- Constraints for table `scholarship_application_documents`
+--
+ALTER TABLE `scholarship_application_documents`
+  ADD CONSTRAINT `fk_scholarship_documents_application` FOREIGN KEY (`application_id`) REFERENCES `scholarship_applications` (`application_id`) ON DELETE CASCADE;
+
+--
+-- Constraints for table `scholarship_awards`
+--
+ALTER TABLE `scholarship_awards`
+  ADD CONSTRAINT `fk_scholarship_awards_application` FOREIGN KEY (`application_id`) REFERENCES `scholarship_applications` (`application_id`);
+
+--
+-- Constraints for table `scholarship_programs`
+--
+ALTER TABLE `scholarship_programs`
+  ADD CONSTRAINT `fk_scholarship_programs_provider` FOREIGN KEY (`provider_id`) REFERENCES `scholarship_providers` (`provider_id`);
 
 --
 -- Constraints for table `section_subjects`
