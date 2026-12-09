@@ -28,6 +28,7 @@ $permissions = [
         'Subject Teacher',
         'Teacher Adviser',
         'Clinic Personnel',
+        'Scholarship Coordinator',
         'School Head',
         'Administrative Officer',
         'Administrative Assistant'
@@ -221,10 +222,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['lookup_student_lrn']
                 array_values($columns)
             );
 
-            if ($columns['is_4ps_beneficiary'] === 1 && $storedStudent && (int)$storedStudent['is_4ps_beneficiary'] === 0) {
-                notifyScholarshipApproved($pdo, $lrn);
-            }
-
             $_SESSION['message'] = 'Student profile saved. Assign the grade level the learner is enrolling in.';
             $_SESSION['next_lrn'] = trim($_POST['student_lrn']);
         } elseif (
@@ -362,9 +359,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['lookup_student_lrn']
             throw new Exception('Subjects, teachers and schedules are set by advisers in Class Setup; teacher subjects are set by the Administrator.');
         } elseif (
             $module === 'announcements' &&
-            in_array($role, ['School Registrar', 'System Administrator'], true)
+            in_array($role, ['School Registrar', 'System Administrator', 'Scholarship Coordinator'], true)
         ) {
-            foreach (['announcement_category'=>['Enrollment','School','General'],'target_audience'=>$announcementAudiences,'announcement_status'=>['Draft','Published','Archived']] as $field=>$allowed) { if (!in_array($_POST[$field]??'', $allowed,true)) throw new Exception('Invalid announcement option.'); }
+            if ($role === 'Scholarship Coordinator') {
+                $_POST['announcement_category'] = 'Scholarship';
+                if (!empty($_POST['announcement_id'])) {
+                    $own = $pdo->prepare("SELECT 1 FROM announcements WHERE announcement_id = ? AND announcement_category = 'Scholarship'");
+                    $own->execute([(int)$_POST['announcement_id']]);
+                    if (!$own->fetchColumn()) throw new Exception('You can only edit scholarship announcements.');
+                }
+            }
+            foreach (['announcement_category'=>['Enrollment','School','Scholarship','General'],'target_audience'=>$announcementAudiences,'announcement_status'=>['Draft','Published','Archived']] as $field=>$allowed) { if (!in_array($_POST[$field]??'', $allowed,true)) throw new Exception('Invalid announcement option.'); }
             if (trim($_POST['title']??'')==='' || strlen($_POST['title'])>160 || trim($_POST['content']??'')==='') throw new Exception('Enter a title and content.');
             $visibility = $_POST['visibility'] ?? '';
             if (!in_array($visibility, ['Public', 'Internal'], true)) throw new Exception('Choose a valid visibility.');
@@ -1296,7 +1301,7 @@ $editStudent = ($module === 'students' && $lookupLrn !== '')
 
 <?php elseif ($module === 'announcements'): ?>
 
-    <?php if (in_array($role, ['School Registrar', 'System Administrator'], true)): ?>
+    <?php if (in_array($role, ['School Registrar', 'System Administrator', 'Scholarship Coordinator'], true)): ?>
         <details class="card p-3 mb-3">
             <summary class="fw-bold">+ Create Announcement</summary>
 
@@ -1316,7 +1321,7 @@ $editStudent = ($module === 'students' && $lookupLrn !== '')
                         <div class="col">
                             <label class="form-label">Category</label>
                             <select class="form-select" name="announcement_category">
-                                <?php foreach (['Enrollment', 'School', 'General'] as $v): ?>
+                                <?php foreach ($role === 'Scholarship Coordinator' ? ['Scholarship'] : ['Enrollment', 'School', 'Scholarship', 'General'] as $v): ?>
                                     <option><?= e($v) ?></option>
                                 <?php endforeach; ?>
                             </select>
@@ -1369,7 +1374,8 @@ $editStudent = ($module === 'students' && $lookupLrn !== '')
         <h5>Announcements</h5>
 
         <?php
-        $manageAnnouncements = in_array($role, ['School Registrar', 'System Administrator'], true);
+        $manageAnnouncements = in_array($role, ['School Registrar', 'System Administrator', 'Scholarship Coordinator'], true);
+        $categoryScope = $role === 'Scholarship Coordinator' ? " AND a.announcement_category = 'Scholarship'" : '';
         $annSearch = trim($_GET['ann_q'] ?? '');
         $annStatus = $_GET['ann_status'] ?? 'Published';
         if (!in_array($annStatus,['All','Draft','Published','Archived'],true)) $annStatus='Published';
@@ -1377,7 +1383,7 @@ $editStudent = ($module === 'students' && $lookupLrn !== '')
         $annOffset = ($annPage-1)*25;
         $annNext = false;
         if ($manageAnnouncements) {
-            $stmt=$pdo->prepare("SELECT a.*, CASE WHEN a.expiry_date < NOW() AND a.announcement_status = 'Published' THEN 'Expired' WHEN a.publish_date > NOW() AND a.announcement_status = 'Published' THEN 'Scheduled' ELSE a.announcement_status END AS display_status FROM announcements a WHERE (?='All' OR a.announcement_status=?) AND (?='' OR a.title LIKE ?) ORDER BY a.publish_date DESC,a.announcement_id DESC LIMIT 26 OFFSET $annOffset");
+            $stmt=$pdo->prepare("SELECT a.*, CASE WHEN a.expiry_date < NOW() AND a.announcement_status = 'Published' THEN 'Expired' WHEN a.publish_date > NOW() AND a.announcement_status = 'Published' THEN 'Scheduled' ELSE a.announcement_status END AS display_status FROM announcements a WHERE (?='All' OR a.announcement_status=?) AND (?='' OR a.title LIKE ?)$categoryScope ORDER BY a.publish_date DESC,a.announcement_id DESC LIMIT 26 OFFSET $annOffset");
             $stmt->execute([$annStatus,$annStatus,$annSearch,'%'.$annSearch.'%']);
             $ann=$stmt->fetchAll(); $annNext=count($ann)>25; $ann=array_slice($ann,0,25);
         } else { $ann=visibleAnnouncements($pdo,$role); }
@@ -1402,7 +1408,7 @@ $editStudent = ($module === 'students' && $lookupLrn !== '')
                 <input type="hidden" name="csrf_token" value="<?=e(csrfToken())?>"><input type="hidden" name="announcement_id" value="<?=e($a['announcement_id'])?>">
                 <label>Title</label><input class="form-control" name="title" maxlength="160" required value="<?=e($a['title'])?>">
                 <label>Content</label><textarea class="form-control" name="content" required><?=e($a['content'])?></textarea>
-                <?php foreach (['announcement_category'=>['Enrollment','School','General'],'target_audience'=>$announcementAudiences,'visibility'=>['Internal','Public'],'announcement_status'=>['Draft','Published','Archived']] as $field=>$options): ?>
+                <?php foreach (['announcement_category'=>$role === 'Scholarship Coordinator' ? ['Scholarship'] : ['Enrollment','School','Scholarship','General'],'target_audience'=>$announcementAudiences,'visibility'=>['Internal','Public'],'announcement_status'=>['Draft','Published','Archived']] as $field=>$options): ?>
                 <label><?=e(ucwords(str_replace('_',' ',$field)))?></label><select class="form-select" name="<?=e($field)?>"><?php foreach($options as $option):?><option <?= $a[$field]===$option?'selected':'' ?>><?=e($option)?></option><?php endforeach;?></select><?php endforeach;?>
                 <label>Publish date</label><input type="datetime-local" class="form-control" name="publish_date" required value="<?=e(str_replace(' ','T',substr($a['publish_date'],0,16)))?>">
                 <label>Expiry date</label><input type="datetime-local" class="form-control" name="expiry_date" value="<?=e(str_replace(' ','T',substr($a['expiry_date']??'',0,16)))?>">

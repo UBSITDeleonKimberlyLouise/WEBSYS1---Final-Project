@@ -10,6 +10,7 @@ require_once 'includes/enrollment_helpers.php';
 require_once 'includes/student_context.php';
 require_once 'classes/StudentFiles.php';
 require_once 'includes/notify.php';
+require_once 'includes/scholarship_helpers.php';
 
 requireLogin();
 
@@ -40,9 +41,12 @@ if ($role === 'Student') {
         ['Requirements', $outstanding ? count($outstanding) . ' to submit' : 'Complete', $outstanding ? implode(', ', $outstanding) : 'All required documents verified', '../students/student_requirements.php'],
     ];
 
-    $scholarship = scholarshipStatus($pdo, $student['student_lrn']);
-    if ($scholarship['beneficiary']) {
-        $stats[] = ['4Ps Scholarship', 'Approved', 'Renewal: ' . $scholarship['renewal'] . '. ' . $scholarship['note'], ''];
+    $scholarship = scholarshipSummary($pdo, $student['student_lrn']);
+    foreach ($scholarship['awards'] as $award) {
+        $stats[] = ['Scholarship', $award['program_name'], $award['award_status'] . ' · Renewal: ' . $award['renewal_eligibility'], '../students/student_scholarships.php'];
+    }
+    if ($scholarship['eligible_programs']) {
+        $stats[] = ['Scholarships You Can Apply For', count($scholarship['eligible_programs']), implode(', ', $scholarship['eligible_programs']), '../students/student_scholarships.php'];
     }
 
     $guidanceStatus = $enrollment['guidance_assessment_status'] ?? 'Not Required';
@@ -349,6 +353,44 @@ if ($role === 'Student') {
     $subtitle = $year
         ? 'School Year ' . $year['school_year_name'] . ' · Monitoring view'
         : 'No current school year has been set yet.';
+} elseif ($role === 'Scholarship Coordinator') {
+    $counts = $system->getOne(
+        "SELECT (SELECT COUNT(*) FROM scholarship_programs WHERE program_status = 'Published') AS published,
+                (SELECT COUNT(*) FROM scholarship_applications WHERE application_status IN ('Pending', 'For Verification')) AS to_verify,
+                (SELECT COUNT(*) FROM scholarship_applications WHERE application_status IN ('Verified', 'Submitted to Provider')) AS for_decision,
+                (SELECT COUNT(*) FROM scholarship_awards WHERE award_status IN ('Active', 'For Renewal', 'Renewed')) AS scholars,
+                (SELECT COUNT(*) FROM scholarship_awards WHERE renewal_eligibility = 'Eligible' AND award_status IN ('Active', 'For Renewal')) AS renew,
+                (SELECT COUNT(*) FROM scholarship_awards WHERE renewal_eligibility = 'Pending' AND award_status IN ('Active', 'For Renewal')) AS renew_pending,
+                (SELECT COUNT(*) FROM scholarship_application_documents d JOIN scholarship_applications a ON a.application_id = d.application_id
+                  WHERE d.verification_status = 'Pending' AND d.file_path IS NOT NULL AND a.application_status IN ('Pending', 'For Verification')) AS documents"
+    );
+
+    $stats = [
+        ['Published Programs',    (int)$counts['published'], 'Open to students',                 '../scholarship/scholarship.php?view=programs'],
+        ['Applications to Check', (int)$counts['to_verify'], 'Pending or for verification',      '../scholarship/scholarship.php?view=applications&status=Pending'],
+        ['Active Scholars',       (int)$counts['scholars'],  'Active, for renewal or renewed',   '../scholarship/scholarship.php?view=monitoring'],
+        ['Eligible for Renewal',  (int)$counts['renew'],     'From the latest renewal check',     '../scholarship/scholarship.php?view=monitoring&renewal=Eligible'],
+    ];
+
+    $attention = [
+        ['Documents to Verify', (int)$counts['documents'], 'Uploaded supporting documents', '../scholarship/scholarship.php?view=applications&status=For+Verification'],
+        ['Ready for Decision', (int)$counts['for_decision'], 'Verified or submitted to the provider', '../scholarship/scholarship.php?view=applications&status=Verified'],
+        ['Renewal Not Checked', (int)$counts['renew_pending'], 'Run Check Renewal Eligibility in Monitoring', '../scholarship/scholarship.php?view=monitoring&renewal=Pending'],
+    ];
+
+    $recentTitle = 'Latest Announcements';
+    $recentRows  = $system->getAll(
+        "SELECT title, announcement_category, content, publish_date
+         FROM announcements
+         WHERE announcement_status = 'Published'
+           AND publish_date <= NOW()
+           AND (expiry_date IS NULL OR expiry_date >= NOW())
+           AND target_audience IN ('All', 'Office Staff', 'Students')
+         ORDER BY publish_date DESC
+         LIMIT 5"
+    );
+
+    $subtitle = 'Scholarship programs, applications and scholars';
 } elseif (in_array($role, ['Administrative Officer', 'Administrative Assistant'], true)) {
     $year = $system->getOne(
         "SELECT school_year_id, school_year_name
@@ -607,9 +649,6 @@ require 'includes/header.php';
     <div class="card p-3 mb-4">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
             <h5 class="mb-0">4Ps Beneficiaries <small class="text-muted fw-normal">· <?= $role === 'Teacher Adviser' ? 'your advisory class' : 'enrolled this school year' ?></small></h5>
-            <?php if (in_array($role, ['System Administrator', 'School Head'], true)): ?>
-                <a class="small text-decoration-none" href="../admin/principal_reports.php?form=SCHOLAR&amp;generate=1">Open beneficiary list</a>
-            <?php endif; ?>
         </div>
         <?php if (!$fourPsTally): ?>
             <p class="text-muted mb-0">No enrolled 4Ps beneficiaries yet.</p>
@@ -739,7 +778,7 @@ require 'includes/header.php';
         <?php if (!$recentRows): ?>
             <p class="text-muted mb-0">No records to display yet.</p>
 
-        <?php elseif (in_array($role, ['Student', 'Administrative Officer', 'Administrative Assistant'], true)): ?>
+        <?php elseif (in_array($role, ['Student', 'Administrative Officer', 'Administrative Assistant', 'Scholarship Coordinator'], true)): ?>
             <div class="list-group list-group-flush">
                 <?php foreach ($recentRows as $r): ?>
                     <div class="list-group-item px-0">

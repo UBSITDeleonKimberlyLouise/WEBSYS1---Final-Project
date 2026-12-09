@@ -8,6 +8,7 @@ const OFFICE_ROLES = [
     'Administrative Assistant' => 'Administrative staff. Dashboard totals and announcements only.',
     'Guidance Counselor'       => 'Guidance interviews and guidance records.',
     'Clinic Personnel'         => 'Student emergency contacts and health information.',
+    'Scholarship Coordinator'  => 'Scholarship programs, applications, monitoring of scholars and scholarship reports.',
 ];
 
 const TEACHER_ROLE_HELP = 'Teaches subjects and encodes grades. Becomes a Teacher Adviser automatically when assigned an advisory section in Sections & Teachers.';

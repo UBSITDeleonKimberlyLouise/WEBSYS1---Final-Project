@@ -13,6 +13,7 @@ $menus = [
         ['My Schedule',     '../students/student_schedule.php',     'Schedule'],
         ['My Grades',       '../students/student_grades.php',       'Grades'],
         ['My Attendance',   '../students/student_attendance.php',   'Attendance'],
+        ['Scholarships',    '../students/student_scholarships.php', 'Scholarships'],
         ['Past Records',    '../students/student_past_records.php', 'History'],
     ],
 
@@ -27,7 +28,7 @@ $menus = [
         ['Subjects',                    '../admin/subjects.php',                      'Setup'],
         ['Password Reset Requests',     '../auth/password_resets.php',                'Reset'],
         ['Announcements',               '../shared/modules.php?module=announcements', 'Announcements'],
-        ['Enrollment Reports',          '../registrar/enrollment_reports.php',        'Reports'],
+        ['Enrollment Reports',          '../admin/principal_reports.php',             'Reports'],
         ['My Profile',                  '../shared/staff_profile.php',                'Profile'],
     ],
 
@@ -79,6 +80,16 @@ $menus = [
         ['My Profile',            '../shared/staff_profile.php',                'Profile'],
     ],
 
+    'Scholarship Coordinator' => [
+        ['Dashboard',                '../shared/dashboard.php',                        'Home'],
+        ['Scholarship Programs',     '../scholarship/scholarship.php?view=programs',     'Programs'],
+        ['Scholarship Applications', '../scholarship/scholarship.php?view=applications', 'Applications'],
+        ['Scholarship Monitoring',   '../scholarship/scholarship.php?view=monitoring',   'Monitoring'],
+        ['Scholarship Reports',      '../scholarship/scholarship.php?view=reports',      'Reports'],
+        ['Announcements',            '../shared/modules.php?module=announcements',     'Announcements'],
+        ['My Profile',               '../shared/staff_profile.php',                    'Profile'],
+    ],
+
     'Administrative Officer' => [
         ['Dashboard',     '../shared/dashboard.php',                    'Home'],
         ['Announcements', '../shared/modules.php?module=announcements', 'Announcements'],
@@ -100,7 +111,6 @@ $menus = [
         ['Student Records',        '../registrar/student_records.php',           'Records'],
         ['Past Records',           '../shared/past_records.php',                 'History'],
         ['Announcements',          '../shared/modules.php?module=announcements', 'Announcements'],
-        ['School Reports',         '../admin/principal_reports.php',             'Reports'],
         ['My Profile',             '../shared/staff_profile.php',                'Profile'],
     ],
 ];
@@ -136,6 +146,9 @@ if ($role === 'School Registrar' && isset($pdo)) {
 }
 
 $current       = basename($_SERVER['PHP_SELF']);
+if ($current === 'enrollment_reports.php') {
+    $current = 'principal_reports.php';
+}
 $currentModule = $_GET['module'] ?? '';
 $currentPage   = $_GET['page'] ?? '';
 
@@ -152,6 +165,9 @@ function menuActive($url, $current, $currentModule, $currentPage)
     }
     if (isset($query['page'])) {
         return $currentPage === $query['page'];
+    }
+    if (isset($query['view'])) {
+        return ($_GET['view'] ?? 'programs') === $query['view'];
     }
 
     return true;

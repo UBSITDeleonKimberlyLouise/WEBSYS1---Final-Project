@@ -17,6 +17,7 @@ requireRole([
     'Administrative Assistant',
     'Guidance Counselor',
     'Clinic Personnel',
+    'Scholarship Coordinator',
     'Teacher Adviser',
     'Subject Teacher',
 ]);

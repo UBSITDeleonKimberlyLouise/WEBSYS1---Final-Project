@@ -10,6 +10,7 @@ require_once 'classes/StudentFiles.php';
 require_once 'classes/StudentAccount.php';
 require_once 'classes/SectionTransfer.php';
 require_once 'includes/notify.php';
+require_once 'includes/scholarship_helpers.php';
 require_once 'includes/print_view.php';
 
 requireRole(['School Registrar']);
@@ -450,7 +451,7 @@ if ($info) {
             : $requiredTotal > 0 && $acceptedRequired === $requiredTotal);
 
     $credentials = issuedCredentials($info['student_lrn']);
-    $scholarship = scholarshipStatus($pdo, $info['student_lrn']);
+    $scholarship = scholarshipSummary($pdo, $info['student_lrn']);
     $missing = officialEnrollmentGaps($pdo, $selected);
 
     $guidanceStatus = $info['guidance_assessment_status'] ?? 'Pending';
@@ -800,14 +801,18 @@ if ($embedded): ?>
     </div>
     <div class="col-md-6">
         <div class="card p-3 h-100">
-            <h6>Scholarship</h6>
-            <?php if (!$scholarship['beneficiary']): ?>
-                <span class="small text-muted">Not a 4Ps beneficiary.</span>
+            <h6>Scholarships</h6>
+            <div class="small mb-1">4Ps beneficiary: <strong><?= !empty($info['is_4ps_beneficiary']) ? 'Yes' : 'No' ?></strong></div>
+            <?php if (!$scholarship['awards']): ?>
+                <span class="small text-muted">No scholarship awarded.</span>
             <?php else: ?>
-                <span class="badge text-bg-info align-self-start">4Ps beneficiary</span>
-                <div class="small mt-2">Renewal: <strong><?= e($scholarship['renewal']) ?></strong></div>
-                <div class="small text-muted"><?= e($scholarship['note']) ?></div>
+                <?php foreach ($scholarship['awards'] as $aw): ?>
+                    <div class="small">
+                        <strong><?= e($aw['program_name']) ?></strong> · <?= e($aw['award_status']) ?> · Renewal: <?= e($aw['renewal_eligibility']) ?>
+                    </div>
+                <?php endforeach; ?>
             <?php endif; ?>
+            <div class="small text-muted mt-1">Handled by the Scholarship Coordinator.</div>
         </div>
     </div>
 </div>

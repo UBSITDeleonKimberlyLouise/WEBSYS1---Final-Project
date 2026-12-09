@@ -7,7 +7,7 @@ require_once 'dbconn.php';
 require_once 'includes/functions.php';
 require_once 'includes/school_info.php';
 
-requireRole(['System Administrator', 'School Head', 'Teacher Adviser']);
+requireRole(['School Head', 'School Registrar', 'Teacher Adviser']);
 
 $role      = $_SESSION['role'] ?? '';
 $isAdviser = $role === 'Teacher Adviser';
@@ -45,16 +45,6 @@ $reports = [
         'description' => 'Enrolled learners per grade level and section, by sex, with IP and 4Ps counts.',
         'lis'         => false,
     ],
-    'SCHOLAR' => [
-        'title'       => 'Scholarship Beneficiaries',
-        'description' => 'List of enrolled learners tagged as 4Ps beneficiaries for the school year.',
-        'lis'         => false,
-    ],
-    'RENEW' => [
-        'title'       => 'Scholarship Renewal Monitoring',
-        'description' => 'Beneficiaries from the previous school year and whether they have enrolled again this school year.',
-        'lis'         => false,
-    ],
 ];
 
 const IN_PROCESS_STATUSES = ['Pending', 'Incomplete Requirements', 'For Verification', 'For Guidance Approval'];
@@ -74,7 +64,17 @@ function totalRow(array $rows, array $sumKeys, array $labels): array
     return $total;
 }
 
-$allowedForms = $isAdviser ? ['SF2'] : array_keys($reports);
+$isRegistrar = $role === 'School Registrar';
+$allowedForms = match ($role) {
+    'Teacher Adviser'  => ['SF2'],
+    'School Registrar' => ['SF1', 'SF5', 'STATS', 'POP'],
+    default            => array_keys($reports),
+};
+$reportGroups = array_filter(array_map(
+    static fn(array $keys) => array_values(array_intersect($keys, $allowedForms)),
+    ['School Forms' => ['SF2', 'SF4', 'SF1', 'SF5'], 'Enrollment Reports' => ['STATS', 'POP']]
+));
+$pageTitle = $isRegistrar ? 'Enrollment Reports' : 'School Reports';
 
 $form = strtoupper(trim((string)($_GET['form'] ?? '')));
 if (!in_array($form, $allowedForms, true)) {
@@ -439,54 +439,6 @@ if ($generated && $form === 'SF2') {
              ORDER BY e.grade_level + 0, cs.section_name IS NULL, cs.section_name"
         );
         $stmt->execute($params);
-    } elseif ($form === 'SCHOLAR') {
-        $enrolled = sqlList(array_merge(ENROLLED_STATUSES, IN_PROCESS_STATUSES));
-        $stmt = $pdo->prepare(
-            "SELECT s.student_lrn, CONCAT(s.last_name, ', ', s.first_name, IF(s.middle_name IS NULL OR s.middle_name = '', '', CONCAT(' ', LEFT(s.middle_name, 1), '.'))) AS learner,
-                    s.sex, e.grade_level, COALESCE(cs.section_name, 'Not yet sectioned') AS section_name,
-                    e.enrollment_status, s.parent_guardian_name, s.parent_guardian_contact
-             FROM enrollments e
-             JOIN students s ON s.student_lrn = e.student_lrn
-             LEFT JOIN class_sections cs ON cs.section_id = e.section_id
-             {$condition} AND s.is_4ps_beneficiary = 1 AND e.enrollment_status IN ({$enrolled})
-             ORDER BY e.grade_level + 0, cs.section_name, s.last_name, s.first_name"
-        );
-        $stmt->execute($params);
-    } elseif ($form === 'RENEW') {
-        $q = $pdo->prepare(
-            'SELECT school_year_id, school_year_name FROM school_years
-             WHERE school_year_name < ? ORDER BY school_year_name DESC LIMIT 1'
-        );
-        $q->execute([$selectedYear['school_year_name']]);
-        $previousYear = $q->fetch(PDO::FETCH_ASSOC) ?: null;
-        if (!$previousYear) {
-            $notice = 'There is no earlier school year to compare with ' . $selectedYear['school_year_name'] . '.';
-            $stmt = null;
-        } else {
-            $gradeFilter = $grade !== '' ? ' AND p.grade_level = ?' : '';
-            $stmt = $pdo->prepare(
-                "SELECT s.student_lrn, CONCAT(s.last_name, ', ', s.first_name) AS learner, s.sex,
-                        p.grade_level AS previous_grade, COALESCE(p.final_result, p.enrollment_status) AS previous_result,
-                        c.grade_level AS current_grade, c.enrollment_status AS current_status, s.student_status,
-                        CASE
-                            WHEN c.enrollment_status IN ('Officially Enrolled', 'Temporarily Enrolled', 'Completed') THEN 'Renewed — enrolled'
-                            WHEN c.enrollment_status IN (" . sqlList(IN_PROCESS_STATUSES) . ") THEN 'Enrollment in process'
-                            WHEN s.student_status = 'Graduated' OR (p.grade_level = 'Grade 12' AND p.final_result = 'Passed') THEN 'Graduated'
-                            WHEN s.student_status = 'Transferred' THEN 'Transferred out'
-                            WHEN s.student_status = 'Dropped' THEN 'Dropped out'
-                            ELSE 'Not yet enrolled'
-                        END AS monitoring
-                 FROM enrollments p
-                 JOIN students s ON s.student_lrn = p.student_lrn
-                 LEFT JOIN enrollments c ON c.student_lrn = p.student_lrn AND c.school_year_id = ?
-                      AND c.enrollment_status NOT IN ('Rejected', 'Withdrawn')
-                 WHERE p.school_year_id = ? AND s.is_4ps_beneficiary = 1
-                   AND p.enrollment_status IN ('Officially Enrolled', 'Temporarily Enrolled', 'Completed', 'Withdrawn'){$gradeFilter}
-                 ORDER BY FIELD(monitoring, 'Not yet enrolled', 'Enrollment in process', 'Renewed — enrolled', 'Transferred out', 'Dropped out', 'Graduated'),
-                          p.grade_level + 0, s.last_name, s.first_name"
-            );
-            $stmt->execute(array_merge([$yearId, (int)$previousYear['school_year_id']], $grade !== '' ? [$grade] : []));
-        }
     } else {
         $stmt = $pdo->prepare(
             "SELECT s.student_lrn, CONCAT(s.last_name, ', ', s.first_name) AS learner, e.grade_level,
@@ -512,10 +464,6 @@ if ($generated && $form === 'SF2') {
         }
         $withSubtotals[] = totalRow($rows, ['male', 'female', 'total', 'ip_members', 'beneficiaries'], ['grade_level' => 'TOTAL', 'section_name' => '']);
         $rows = $withSubtotals;
-    }
-
-    if ($form === 'RENEW' && $rows) {
-        $renewalSummary = array_count_values(array_column($rows, 'monitoring'));
     }
 }
 
@@ -544,28 +492,8 @@ $columns = [
         'grade_level' => 'Grade', 'section_name' => 'Section', 'male' => 'Male', 'female' => 'Female',
         'total' => 'Total', 'ip_members' => 'IP Members', 'beneficiaries' => '4Ps Beneficiaries',
     ],
-    'SCHOLAR' => [
-        'student_lrn' => 'LRN', 'learner' => 'Learner', 'sex' => 'Sex', 'grade_level' => 'Grade',
-        'section_name' => 'Section', 'enrollment_status' => 'Enrollment Status',
-        'parent_guardian_name' => 'Parent/Guardian', 'parent_guardian_contact' => 'Contact',
-    ],
-    'RENEW' => [
-        'student_lrn' => 'LRN', 'learner' => 'Learner', 'sex' => 'Sex', 'previous_grade' => 'Last Year Grade',
-        'previous_result' => 'Last Year Result', 'current_grade' => 'This Year Grade',
-        'current_status' => 'This Year Status', 'monitoring' => 'Renewal Status',
-    ],
 ];
 
-$renewalSummary = $renewalSummary ?? [];
-$previousYear = $previousYear ?? null;
-$monitoringBadges = [
-    'Renewed — enrolled'    => 'success',
-    'Enrollment in process' => 'info',
-    'Not yet enrolled'      => 'warning',
-    'Transferred out'       => 'secondary',
-    'Dropped out'           => 'danger',
-    'Graduated'             => 'primary',
-];
 
 $dayLetters = [1 => 'M', 2 => 'T', 3 => 'W', 4 => 'TH', 5 => 'F', 6 => 'SA', 7 => 'SU'];
 
@@ -686,16 +614,18 @@ require 'includes/header.php';
 
 <div class="page-heading d-flex justify-content-between align-items-start flex-wrap gap-2 no-print">
     <div>
-        <h1><?= $form ? e($reports[$form]['title']) : 'School Reports' ?></h1>
+        <h1><?= $form ? e($reports[$form]['title']) : e($pageTitle) ?></h1>
         <p>
             <?= $form
                 ? e($reports[$form]['description'])
-                : 'Generate school forms, enrollment and scholarship reports from the records encoded in the portal. SF 1, SF 5 and SF 6 are submitted through LIS.' ?>
+                : ($isRegistrar
+                    ? 'Registration applications, guidance interviews, enrollment statistics, student population and reference lists for SF 1 and SF 5.'
+                    : 'Generate school forms and enrollment reports from the records encoded in the portal. SF 1, SF 5 and SF 6 are submitted through LIS.') ?>
         </p>
     </div>
     <div class="d-flex gap-2">
         <?php if ($form && !$isAdviser): ?>
-            <a class="btn btn-outline-secondary" href="principal_reports.php">All reports</a>
+            <a class="btn btn-outline-secondary" href="principal_reports.php">All <?= $isRegistrar ? 'enrollment' : 'school' ?> reports</a>
         <?php endif; ?>
         <?php if ($generated && ($rows || $sf2)): ?>
             <?php printButton('Print', 'btn btn-primary'); ?>
@@ -704,7 +634,7 @@ require 'includes/header.php';
 </div>
 
 <?php if ($form === ''): ?>
-    <?php foreach (['School Forms' => ['SF2', 'SF4', 'SF1', 'SF5'], 'Enrollment and Scholarship Reports' => ['STATS', 'POP', 'SCHOLAR', 'RENEW']] as $groupLabel => $groupKeys): ?>
+    <?php foreach ($reportGroups as $groupLabel => $groupKeys): ?>
     <h2 class="h5 mt-3 mb-2"><?= e($groupLabel) ?></h2>
     <div class="row g-3">
         <?php foreach (array_intersect_key($reports, array_flip($groupKeys)) as $key => $report): ?>
@@ -728,14 +658,14 @@ require 'includes/header.php';
                 </div>
             </div>
         <?php endforeach; ?>
-        <?php if ($groupKeys[0] === 'STATS'): ?>
+        <?php if ($groupLabel === 'Enrollment Reports'): ?>
             <div class="col-md-6">
                 <div class="card p-3 h-100">
                     <div class="d-flex justify-content-between align-items-start gap-2">
                         <h5 class="mb-1">Registration Applications</h5>
                         <span class="badge text-bg-success">Generated here</span>
                     </div>
-                    <p class="text-muted small flex-grow-1">Total applicants, pending reviews, approved and rejected applications, for all grades and per grade level.</p>
+                    <p class="text-muted small flex-grow-1">Total applicants, pending reviews, approved and rejected applications, plus guidance interview results, for all grades and per grade level.</p>
                     <div><a class="btn btn-sm btn-primary" href="../registrar/enrollment_reports.php">Open report</a></div>
                 </div>
             </div>
@@ -812,7 +742,7 @@ require 'includes/header.php';
         </form>
     <?php endif; ?>
 
-    <?php if ($form === 'SF2' && $school['id'] === '' && $role === 'System Administrator'): ?>
+    <?php if ($form === 'SF2' && $school['id'] === '' && !$isAdviser): ?>
         <div class="alert alert-warning no-print">The School ID is blank on printed forms. Set it in <code>includes/school_info.php</code>.</div>
     <?php endif; ?>
 
@@ -822,12 +752,6 @@ require 'includes/header.php';
         </div>
     <?php endif; ?>
 
-    <?php if (in_array($form, ['SCHOLAR', 'RENEW'], true)): ?>
-        <div class="alert alert-info no-print">
-            Beneficiaries are learners tagged as 4Ps in their student record. Renewal requirements and other scholarship
-            programs will be added once the scholarship instructions are released.
-        </div>
-    <?php endif; ?>
 
     <?php if ($notice): ?>
         <div class="alert alert-warning"><?= e($notice) ?></div>
@@ -986,7 +910,7 @@ require 'includes/header.php';
                     <?php if (!$sf2['firstFriday']): ?>
                         <p class="small text-muted mt-1 mb-0 no-print">
                             Enrolment as of the first Friday needs the school year's start date.
-                            <?php if ($role === 'System Administrator'): ?><a href="school_years.php">Add it in School Years</a>.<?php endif; ?>
+                            Ask the Administrator to add it in School Year Management.
                         </p>
                     <?php endif; ?>
                 </div>
@@ -1022,19 +946,8 @@ require 'includes/header.php';
                 School Year <?= e($selectedYear['school_year_name']) ?>
                 <?= $grade ? ' · ' . e($grade) : '' ?>
                 <?= $form === 'SF4' ? ' · ' . e($monthLabel) : '' ?>
-                <?= $form === 'RENEW' && $previousYear ? ' · compared with ' . e($previousYear['school_year_name']) : '' ?>
                 <?php if (!in_array($form, ['STATS', 'POP'], true)): ?>· <?= count($rows) ?> record(s)<?php endif; ?>
             </p>
-
-            <?php if ($renewalSummary): ?>
-                <div class="d-flex flex-wrap gap-2 mb-3">
-                    <?php foreach ($monitoringBadges as $label => $color): ?>
-                        <?php if (!empty($renewalSummary[$label])): ?>
-                            <span class="badge text-bg-<?= $color ?> fs-6 fw-normal"><?= e($label) ?>: <?= (int)$renewalSummary[$label] ?></span>
-                        <?php endif; ?>
-                    <?php endforeach; ?>
-                </div>
-            <?php endif; ?>
 
             <div class="table-responsive">
                 <table class="table table-sm table-bordered align-middle mb-0">
@@ -1049,11 +962,7 @@ require 'includes/header.php';
                         <?php foreach ($rows as $r): ?>
                             <tr class="<?= !empty($r['_total']) ? 'table-light fw-bold' : '' ?>">
                                 <?php foreach (array_keys($columns[$form]) as $k): ?>
-                                    <?php if ($k === 'monitoring'): ?>
-                                        <td><span class="badge text-bg-<?= $monitoringBadges[$r[$k]] ?? 'secondary' ?>"><?= e($r[$k]) ?></span></td>
-                                    <?php else: ?>
-                                        <td><?= e((string)($r[$k] ?? '—')) ?></td>
-                                    <?php endif; ?>
+                                    <td><?= e((string)($r[$k] ?? '—')) ?></td>
                                 <?php endforeach; ?>
                             </tr>
                         <?php endforeach; ?>

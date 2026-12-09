@@ -7,7 +7,6 @@ require_once 'dbconn.php';
 require_once 'includes/functions.php';
 require_once 'includes/flash.php';
 require_once 'includes/ph_address.php';
-require_once 'includes/notify.php';
 
 requireRole(['School Registrar', 'System Administrator']);
 
@@ -109,10 +108,6 @@ function saveStudent(PDO $pdo, string $lrn, array $data, array $input): void
     $sets = implode(', ', array_map(static fn($key) => "`$key` = ?", array_keys($data)));
     $pdo->prepare("UPDATE students SET $sets WHERE student_lrn = ?")
         ->execute([...array_values($data), $lrn]);
-
-    if (isset($data['is_4ps_beneficiary']) && (int)$data['is_4ps_beneficiary'] === 1 && (int)$stored['is_4ps_beneficiary'] === 0) {
-        notifyScholarshipApproved($pdo, $lrn);
-    }
 }
 
 $lrn = trim((string)($_GET['lrn'] ?? $_POST['student_lrn'] ?? ''));

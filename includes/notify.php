@@ -171,46 +171,6 @@ function syncGuidanceEnrollment(PDO $pdo, int $enrollmentId, int $userId): ?stri
     return $target;
 }
 
-function scholarshipStatus(PDO $pdo, string $lrn): array
-{
-    $q = $pdo->prepare('SELECT is_4ps_beneficiary FROM students WHERE student_lrn = ?');
-    $q->execute([$lrn]);
-    if (!(int)$q->fetchColumn()) {
-        return ['beneficiary' => false, 'renewal' => null, 'note' => ''];
-    }
-
-    $q = $pdo->prepare(
-        "SELECT e.enrollment_status, sy.school_year_id, sy.school_year_name
-         FROM enrollments e JOIN school_years sy ON sy.school_year_id = e.school_year_id
-         WHERE e.student_lrn = ? AND sy.year_status = 'Current'
-           AND e.enrollment_status NOT IN ('Rejected', 'Withdrawn')
-         LIMIT 1"
-    );
-    $q->execute([$lrn]);
-    $current = $q->fetch(PDO::FETCH_ASSOC) ?: null;
-
-    $q = $pdo->prepare(
-        "SELECT e.final_result, e.enrollment_status, sy.school_year_name
-         FROM enrollments e JOIN school_years sy ON sy.school_year_id = e.school_year_id
-         WHERE e.student_lrn = ? AND sy.year_status = 'Completed'
-         ORDER BY sy.school_year_name DESC LIMIT 1"
-    );
-    $q->execute([$lrn]);
-    $previous = $q->fetch(PDO::FETCH_ASSOC) ?: null;
-
-    if (!$previous) {
-        return ['beneficiary' => true, 'renewal' => 'New beneficiary', 'note' => 'No earlier school year to renew from.'];
-    }
-    if ($previous['final_result'] !== 'Passed') {
-        return ['beneficiary' => true, 'renewal' => 'Not eligible', 'note' => 'The learner did not pass ' . $previous['school_year_name'] . '.'];
-    }
-    if (!$current || !in_array($current['enrollment_status'], ['Temporarily Enrolled', 'Officially Enrolled'], true)) {
-        return ['beneficiary' => true, 'renewal' => 'Pending enrollment', 'note' => 'Eligible once enrolled for the current school year.'];
-    }
-
-    return ['beneficiary' => true, 'renewal' => 'Eligible', 'note' => 'Passed ' . $previous['school_year_name'] . ' and enrolled for ' . $current['school_year_name'] . '.'];
-}
-
 function sendEnrollmentNotices(PDO $pdo, int $enrollmentId): void
 {
     $q = $pdo->prepare(
@@ -243,18 +203,8 @@ function sendEnrollmentNotices(PDO $pdo, int $enrollmentId): void
             $byGuidance ? '../shared/dashboard.php' : '../students/student_requirements.php');
     }
 
-    $scholarship = scholarshipStatus($pdo, $lrn);
-    if ($scholarship['renewal'] === 'Eligible') {
-        notifyStudent($pdo, $lrn, 'Eligible for 4Ps scholarship renewal',
-            'You are eligible to renew your 4Ps scholarship for School Year ' . $enrollment['school_year_name']
-            . '. Renewal steps will be announced by the school.',
-            '../shared/dashboard.php');
+    require_once __DIR__ . '/scholarship_helpers.php';
+    if (in_array($enrollment['enrollment_status'], ['Officially Enrolled', 'Temporarily Enrolled'], true)) {
+        notifyStudentEligibility($pdo, $lrn);
     }
-}
-
-function notifyScholarshipApproved(PDO $pdo, string $lrn): void
-{
-    notifyStudent($pdo, $lrn, '4Ps scholarship approved',
-        'Your 4Ps beneficiary status has been approved and recorded by the school.',
-        '../shared/dashboard.php');
 }

@@ -8,7 +8,7 @@ require_once 'includes/functions.php';
 require_once 'includes/school_info.php';
 require_once 'includes/print_view.php';
 
-requireRole(['School Registrar', 'System Administrator', 'School Head']);
+requireRole(['School Registrar', 'School Head']);
 
 const REPORT_GRADES = ['Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'];
 const REPORT_STATUSES = ['For Verification' => 'pending', 'Approved' => 'approved', 'Rejected' => 'rejected'];
@@ -197,6 +197,7 @@ require 'includes/header.php';
         <p>Tally of online registration applications and guidance interviews, for all grades and per grade level.</p>
     </div>
     <div class="d-flex gap-2 no-print">
+        <a class="btn btn-outline-secondary" href="../admin/principal_reports.php">All <?= $_SESSION['role'] === 'School Registrar' ? 'enrollment' : 'school' ?> reports</a>
         <a class="btn btn-outline-primary" href="enrollment_reports.php?<?= e($downloadQuery) ?>">Download (Excel CSV)</a>
         <?php printButton('Print', 'btn btn-primary'); ?>
     </div>

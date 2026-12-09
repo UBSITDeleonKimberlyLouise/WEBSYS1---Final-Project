@@ -10,6 +10,7 @@ function announcementAudiencesForRole(string $role): array
         'Administrative Assistant' => ['All', 'Office Staff'],
         'Guidance Counselor'       => ['All', 'Office Staff'],
         'Clinic Personnel'         => ['All', 'Office Staff'],
+        'Scholarship Coordinator'  => ['All', 'Office Staff'],
         'Teacher Adviser'          => ['All', 'Teachers', 'Teacher Advisers'],
         'Subject Teacher'          => ['All', 'Teachers', 'Subject Teachers'],
         'Student'                  => ['All', 'Students'],
