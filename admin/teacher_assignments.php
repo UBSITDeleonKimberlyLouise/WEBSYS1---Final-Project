@@ -5,344 +5,468 @@ session_start();
 
 require_once 'dbconn.php';
 require_once 'includes/functions.php';
+require_once 'includes/flash.php';
+require_once 'includes/enrollment_helpers.php';
 
 requireRole(['System Administrator', 'School Registrar', 'School Head']);
 
-$canEdit = in_array($_SESSION['role'] ?? '', ['System Administrator', 'School Registrar'], true);
+$canEdit = $_SESSION['role'] === 'System Administrator';
+$tab = ($_GET['tab'] ?? '') === 'subjects' ? 'subjects' : 'sections';
+$grade = in_array($_GET['grade'] ?? '', ENROLLMENT_GRADES, true) ? $_GET['grade'] : 'Grade 7';
+$addOpen = isset($_GET['add']);
+$editSection = (int)($_GET['edit'] ?? 0);
+$gradeLink = static fn(array $extra = []): string => 'teacher_assignments.php?' . http_build_query(['grade' => $grade] + $extra);
 
-function assignmentRows(PDO $pdo, string $sql, array $args = []): array
+function rowsOf(PDO $pdo, string $sql, array $args = []): array
 {
     $q = $pdo->prepare($sql);
     $q->execute($args);
+
     return $q->fetchAll(PDO::FETCH_ASSOC);
 }
 
-$grades = ['Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'];
+function lockedCurrentYear(PDO $pdo): int
+{
+    $years = rowsOf($pdo, "SELECT school_year_id FROM school_years WHERE year_status = 'Current' FOR UPDATE");
+    if (count($years) !== 1) {
+        throw new RuntimeException('Start the current school year first in School Year Management.');
+    }
 
-$grade = in_array($_GET['grade'] ?? '', $grades, true) ? $_GET['grade'] : 'Grade 7';
-$sectionId = (int)($_GET['section_id'] ?? 0);
-$search = trim((string)($_GET['q'] ?? ''));
+    return (int)$years[0]['school_year_id'];
+}
 
-$selfUrl = static function (array $params): string {
-    return 'teacher_assignments.php?' . http_build_query(array_filter($params, static function ($v) {
-        return $v !== null && $v !== '' && $v !== 0;
-    }));
-};
+function syncTeacherRole(PDO $pdo, int $teacherId): void
+{
+    $pdo->prepare(
+        "UPDATE users u
+         JOIN teachers t ON t.user_id = u.user_id
+         SET u.role = IF(EXISTS (
+                 SELECT 1 FROM class_sections cs JOIN school_years sy ON sy.school_year_id = cs.school_year_id
+                 WHERE cs.adviser_teacher_id = t.teacher_id AND sy.year_status = 'Current'
+             ), 'Teacher Adviser', 'Subject Teacher')
+         WHERE t.teacher_id = ? AND u.role IN ('Subject Teacher', 'Teacher Adviser')"
+    )->execute([$teacherId]);
+}
 
-$currentYears = assignmentRows($pdo, "SELECT school_year_id, school_year_name FROM school_years WHERE year_status = 'Current'");
-$currentYear = count($currentYears) === 1 ? $currentYears[0] : null;
+function saveSection(PDO $pdo, array $input): string
+{
+    $yearId = lockedCurrentYear($pdo);
+    $id = (int)($input['section_id'] ?? 0);
+    $name = trim((string)($input['section_name'] ?? ''));
+    $capacity = filter_var($input['capacity'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100]]);
+
+    if ($name === '' || mb_strlen($name) > 50 || $capacity === false) {
+        throw new RuntimeException('Enter a section name (up to 50 characters) and a capacity from 1 to 100.');
+    }
+
+    if ($id) {
+        $old = rowsOf($pdo, 'SELECT * FROM class_sections WHERE section_id = ? AND school_year_id = ? FOR UPDATE', [$id, $yearId])[0] ?? null;
+        if (!$old) {
+            throw new RuntimeException('Section not found in the current school year.');
+        }
+        $grade = $old['grade_level'];
+        $track = $old['shs_track'];
+    } else {
+        $grade = (string)($input['grade_level'] ?? '');
+        $track = (string)($input['shs_track'] ?? '') ?: null;
+        if (!in_array($grade, ENROLLMENT_GRADES, true)) {
+            throw new RuntimeException('Choose a grade level.');
+        }
+        if (in_array($grade, SHS_GRADES, true) !== in_array($track, SHS_TRACKS, true)) {
+            throw new RuntimeException('Grades 11 and 12 sections need a track; Grades 7 to 10 do not.');
+        }
+    }
+
+    if (rowsOf($pdo, 'SELECT 1 FROM class_sections WHERE school_year_id = ? AND grade_level = ? AND section_name = ? AND section_id <> ?', [$yearId, $grade, $name, $id])) {
+        throw new RuntimeException($grade . ' already has a section named ' . $name . '.');
+    }
+
+    if (!$id) {
+        $pdo->prepare('INSERT INTO class_sections (school_year_id, grade_level, shs_track, section_name, capacity) VALUES (?, ?, ?, ?, ?)')
+            ->execute([$yearId, $grade, $track, $name, $capacity]);
+
+        return $grade . ' ' . $name . ' created. Assign its adviser below.';
+    }
+
+    $seats = sectionSeatsTaken($pdo, $id);
+    if ($capacity < $seats) {
+        throw new RuntimeException('Capacity cannot be lower than the ' . $seats . ' learners already in the section.');
+    }
+    $status = ($input['section_status'] ?? '') === 'Closed' ? 'Closed' : ($seats >= $capacity ? 'Full' : 'Open');
+    $pdo->prepare('UPDATE class_sections SET section_name = ?, capacity = ?, section_status = ? WHERE section_id = ?')
+        ->execute([$name, $capacity, $status, $id]);
+
+    return $grade . ' ' . $name . ' updated.';
+}
+
+function assignAdviser(PDO $pdo, int $sectionId, int $teacherId): string
+{
+    $yearId = lockedCurrentYear($pdo);
+    $section = rowsOf($pdo, 'SELECT * FROM class_sections WHERE section_id = ? AND school_year_id = ? FOR UPDATE', [$sectionId, $yearId])[0] ?? null;
+    if (!$section) {
+        throw new RuntimeException('Section not found in the current school year.');
+    }
+
+    if ($teacherId) {
+        $teacher = rowsOf(
+            $pdo,
+            "SELECT t.teacher_id FROM teachers t JOIN users u ON u.user_id = t.user_id
+             WHERE t.teacher_id = ? AND t.employment_status = 'Active' AND u.account_status = 'Active'
+               AND u.role IN ('Subject Teacher', 'Teacher Adviser') FOR UPDATE",
+            [$teacherId]
+        );
+        if (!$teacher) {
+            throw new RuntimeException('Choose an active teacher account.');
+        }
+        $other = rowsOf($pdo, 'SELECT section_name FROM class_sections WHERE school_year_id = ? AND adviser_teacher_id = ? AND section_id <> ?', [$yearId, $teacherId, $sectionId]);
+        if ($other) {
+            throw new RuntimeException('This teacher already advises ' . $other[0]['section_name'] . '. Each adviser handles one section.');
+        }
+    }
+
+    $previous = $section['adviser_teacher_id'] ? (int)$section['adviser_teacher_id'] : 0;
+    $pdo->prepare('UPDATE class_sections SET adviser_teacher_id = ? WHERE section_id = ?')->execute([$teacherId ?: null, $sectionId]);
+
+    foreach (array_unique(array_filter([$previous, $teacherId])) as $id) {
+        syncTeacherRole($pdo, $id);
+    }
+
+    return $teacherId
+        ? 'Adviser assigned to ' . $section['section_name'] . '. The teacher now has the advisory menu and sets up the class in Class Setup.'
+        : 'Adviser removed from ' . $section['section_name'] . '.';
+}
+
+function saveTeacherSubjects(PDO $pdo, int $teacherId, array $subjectIds, int $userId): string
+{
+    $teacher = rowsOf(
+        $pdo,
+        "SELECT t.teacher_id, t.last_name, t.first_name FROM teachers t JOIN users u ON u.user_id = t.user_id
+         WHERE t.teacher_id = ? AND u.role IN ('Subject Teacher', 'Teacher Adviser') FOR UPDATE",
+        [$teacherId]
+    )[0] ?? null;
+    if (!$teacher) {
+        throw new RuntimeException('Teacher not found.');
+    }
+
+    $valid = array_map('intval', array_column(rowsOf($pdo, "SELECT subject_id FROM subjects WHERE subject_status = 'Active'"), 'subject_id'));
+    $wanted = array_values(array_intersect($valid, array_map('intval', $subjectIds)));
+    $current = array_map('intval', array_column(rowsOf($pdo, 'SELECT subject_id FROM teacher_subjects WHERE teacher_id = ?', [$teacherId]), 'subject_id'));
+    $removed = array_values(array_diff($current, $wanted));
+
+    if ($removed) {
+        $marks = implode(',', array_fill(0, count($removed), '?'));
+        $busy = rowsOf(
+            $pdo,
+            "SELECT s.subject_name, cs.grade_level, cs.section_name
+             FROM section_subjects ss
+             JOIN subjects s ON s.subject_id = ss.subject_id
+             JOIN class_sections cs ON cs.section_id = ss.section_id
+             JOIN school_years sy ON sy.school_year_id = cs.school_year_id
+             WHERE ss.teacher_id = ? AND sy.year_status = 'Current' AND ss.subject_id IN ($marks)",
+            [$teacherId, ...$removed]
+        );
+        if ($busy) {
+            $classes = array_map(static fn($b) => $b['subject_name'] . ' (' . $b['grade_level'] . ' ' . $b['section_name'] . ')', $busy);
+            throw new RuntimeException('This teacher still teaches ' . implode(', ', $classes) . '. Ask the adviser to change the teacher first.');
+        }
+        $pdo->prepare("DELETE FROM teacher_subjects WHERE teacher_id = ? AND subject_id IN ($marks)")->execute([$teacherId, ...$removed]);
+    }
+
+    $insert = $pdo->prepare('INSERT IGNORE INTO teacher_subjects (teacher_id, subject_id, assigned_by) VALUES (?, ?, ?)');
+    foreach (array_diff($wanted, $current) as $subjectId) {
+        $insert->execute([$teacherId, $subjectId, $userId]);
+    }
+
+    return $teacher['last_name'] . ', ' . $teacher['first_name'] . ' now handles ' . count($wanted) . ' subject(s).';
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
-
-    $grade = in_array($_POST['grade'] ?? '', $grades, true) ? $_POST['grade'] : $grade;
-    $sectionId = (int)($_POST['section_id'] ?? 0);
+    $action = (string)($_POST['action'] ?? '');
+    $back = 'teacher_assignments.php?' . http_build_query($action === 'teacher_subjects'
+        ? ['tab' => 'subjects']
+        : ['grade' => in_array($_POST['grade'] ?? '', ENROLLMENT_GRADES, true) ? $_POST['grade'] : $grade]);
 
     try {
         if (!$canEdit) {
-            throw new RuntimeException('Your account can view assignments but cannot change them.');
+            throw new RuntimeException('Only the System Administrator can change sections and teacher assignments.');
         }
 
         $pdo->beginTransaction();
-
-        $years = assignmentRows($pdo, "SELECT school_year_id FROM school_years WHERE year_status = 'Current' FOR UPDATE");
-        if (count($years) !== 1) {
-            throw new RuntimeException('Exactly one current school year is required.');
-        }
-        $yearId = (int)$years[0]['school_year_id'];
-
-        $rows = assignmentRows(
-            $pdo,
-            'SELECT section_id FROM class_sections WHERE section_id = ? AND school_year_id = ? AND grade_level = ? FOR UPDATE',
-            [$sectionId, $yearId, $grade]
-        );
-        if (!$rows) {
-            throw new RuntimeException('Select a section in the current school year.');
-        }
-
-        $teacherId = (int)($_POST['teacher_id'] ?? 0);
-
-        if ($teacherId) {
-            $valid = assignmentRows(
-                $pdo,
-                "SELECT t.teacher_id FROM teachers t JOIN users u ON u.user_id = t.user_id
-                 WHERE t.teacher_id = ? AND t.employment_status = 'Active' AND u.account_status = 'Active'
-                   AND u.role = 'Teacher Adviser' FOR UPDATE",
-                [$teacherId]
-            );
-            if (!$valid) {
-                throw new RuntimeException('Only accounts with the Teacher Adviser role can advise a section. Change the role in Manage Accounts first.');
-            }
-
-            $other = assignmentRows(
-                $pdo,
-                'SELECT section_name FROM class_sections WHERE school_year_id = ? AND adviser_teacher_id = ? AND section_id <> ? FOR UPDATE',
-                [$yearId, $teacherId, $sectionId]
-            );
-            if ($other) {
-                throw new RuntimeException('This teacher already advises ' . $other[0]['section_name'] . '. Each adviser handles only one advisory section.');
-            }
-        }
-
-        $pdo->prepare('UPDATE class_sections SET adviser_teacher_id = ? WHERE section_id = ? AND school_year_id = ?')
-            ->execute([$teacherId ?: null, $sectionId, $yearId]);
-
+        $message = match ($action) {
+            'save_section'     => saveSection($pdo, $_POST),
+            'assign_adviser'   => assignAdviser($pdo, (int)($_POST['section_id'] ?? 0), (int)($_POST['teacher_id'] ?? 0)),
+            'teacher_subjects' => saveTeacherSubjects($pdo, (int)($_POST['teacher_id'] ?? 0), (array)($_POST['subject_ids'] ?? []), (int)$_SESSION['user_id']),
+            default            => throw new RuntimeException('Unknown action.'),
+        };
         $pdo->commit();
 
-        $_SESSION['assignments_flash'] = ['success', $teacherId
-            ? 'Adviser assigned. The adviser adds the class subjects and schedule in Class Setup.'
-            : 'Adviser removed from the section. Enrollment and grades were not changed.'];
-    } catch (Throwable $ex) {
+        flashRedirect($back, 'success', $message);
+    } catch (RuntimeException $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        error_log($ex->getMessage());
-        $_SESSION['assignments_flash'] = ['danger', $ex instanceof RuntimeException ? $ex->getMessage() : 'Unable to save the assignment.'];
-    }
-
-    header('Location: ' . $selfUrl(['grade' => $grade, 'section_id' => $sectionId]), true, 303);
-    exit;
-}
-
-$flash = $_SESSION['assignments_flash'] ?? null;
-unset($_SESSION['assignments_flash']);
-
-$sections = $currentYear ? assignmentRows(
-    $pdo,
-    "SELECT cs.section_id, cs.section_name, cs.capacity, cs.section_status, cs.shs_track,
-            t.teacher_id, t.first_name, t.last_name, t.employee_number, au.role AS adviser_role,
-            (SELECT COUNT(*) FROM enrollments e
-             WHERE e.section_id = cs.section_id
-               AND e.enrollment_status IN ('Officially Enrolled', 'Temporarily Enrolled')) AS enrolled
-     FROM class_sections cs
-     LEFT JOIN teachers t ON t.teacher_id = cs.adviser_teacher_id
-     LEFT JOIN users au ON au.user_id = t.user_id
-     WHERE cs.school_year_id = ? AND cs.grade_level = ?
-     ORDER BY cs.section_name",
-    [$currentYear['school_year_id'], $grade]
-) : [];
-
-$gradeSummary = $currentYear ? assignmentRows(
-    $pdo,
-    'SELECT grade_level, COUNT(*) total, SUM(adviser_teacher_id IS NULL) unassigned
-     FROM class_sections WHERE school_year_id = ? GROUP BY grade_level',
-    [$currentYear['school_year_id']]
-) : [];
-$gradeSummary = array_column($gradeSummary, null, 'grade_level');
-
-$selected = null;
-foreach ($sections as $s) {
-    if ((int)$s['section_id'] === $sectionId) {
-        $selected = $s;
+        flashRedirect($back, 'danger', $e->getMessage());
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('Teacher assignments: ' . $e->getMessage());
+        flashRedirect($back, 'danger', 'Unable to save. Check that the database update (alter_tables.sql) was applied.');
     }
 }
 
-$teachers = [];
-if ($canEdit && $selected && mb_strlen($search) >= 2) {
-    $teachers = assignmentRows(
+$currentYear = rowsOf($pdo, "SELECT school_year_id, school_year_name FROM school_years WHERE year_status = 'Current' LIMIT 1")[0] ?? null;
+$yearId = (int)($currentYear['school_year_id'] ?? 0);
+
+$teachers = rowsOf(
+    $pdo,
+    "SELECT t.teacher_id, t.first_name, t.last_name, t.employee_number,
+            (SELECT CONCAT(cs.grade_level, ' ', cs.section_name) FROM class_sections cs
+             WHERE cs.adviser_teacher_id = t.teacher_id AND cs.school_year_id = ? LIMIT 1) AS advises,
+            (SELECT COUNT(*) FROM section_subjects ss JOIN class_sections cs ON cs.section_id = ss.section_id
+             WHERE ss.teacher_id = t.teacher_id AND cs.school_year_id = ?) AS classes
+     FROM teachers t
+     JOIN users u ON u.user_id = t.user_id
+     WHERE t.employment_status = 'Active' AND u.account_status = 'Active' AND u.role IN ('Subject Teacher', 'Teacher Adviser')
+     ORDER BY t.last_name, t.first_name",
+    [$yearId, $yearId]
+);
+
+if ($tab === 'sections') {
+    $gradeCounts = array_column(rowsOf(
         $pdo,
-        "SELECT t.teacher_id, t.employee_number, t.first_name, t.last_name, u.role,
-                (SELECT cs2.section_name FROM class_sections cs2
-                 WHERE cs2.adviser_teacher_id = t.teacher_id AND cs2.school_year_id = ? LIMIT 1) AS advisory_section
-         FROM teachers t
-         JOIN users u ON u.user_id = t.user_id
-         WHERE t.employment_status = 'Active' AND u.account_status = 'Active'
-           AND u.role = 'Teacher Adviser'
-           AND (CONCAT_WS(' ', t.first_name, t.last_name) LIKE ?
-                OR CONCAT_WS(' ', t.last_name, t.first_name) LIKE ?
-                OR t.employee_number LIKE ?)
-         ORDER BY t.last_name, t.first_name
-         LIMIT 25",
-        array_merge([$currentYear['school_year_id']], array_fill(0, 3, '%' . $search . '%'))
+        'SELECT grade_level, COUNT(*) AS total, SUM(adviser_teacher_id IS NULL) AS unassigned FROM class_sections WHERE school_year_id = ? GROUP BY grade_level',
+        [$yearId]
+    ), null, 'grade_level');
+
+    $sections = rowsOf(
+        $pdo,
+        "SELECT cs.*, CONCAT(t.last_name, ', ', t.first_name) AS adviser_name,
+                (SELECT COUNT(*) FROM enrollments e WHERE e.section_id = cs.section_id
+                 AND e.enrollment_status IN ('Officially Enrolled', 'Pending', 'Temporarily Enrolled')) AS seats
+         FROM class_sections cs
+         LEFT JOIN teachers t ON t.teacher_id = cs.adviser_teacher_id
+         WHERE cs.school_year_id = ? AND cs.grade_level = ?
+         ORDER BY cs.shs_track, cs.section_name",
+        [$yearId, $grade]
     );
+} else {
+    $subjectsByGrade = [];
+    foreach (rowsOf($pdo, "SELECT subject_id, subject_name, grade_level FROM subjects WHERE subject_status = 'Active' ORDER BY grade_level, subject_name") as $subject) {
+        $subjectsByGrade[$subject['grade_level']][] = $subject;
+    }
+    $assigned = [];
+    foreach (rowsOf($pdo, 'SELECT ts.teacher_id, ts.subject_id, s.subject_name FROM teacher_subjects ts JOIN subjects s ON s.subject_id = ts.subject_id ORDER BY s.subject_name') as $row) {
+        $assigned[(int)$row['teacher_id']][(int)$row['subject_id']] = $row['subject_name'];
+    }
 }
+
+$isShs = in_array($grade, SHS_GRADES, true);
 
 require 'includes/header.php';
 ?>
 
 <div class="page-heading">
     <div>
-        <h1>Teacher Assignments</h1>
+        <h1>Sections &amp; Teachers</h1>
         <p>
             <?= $currentYear ? 'School Year ' . e($currentYear['school_year_name']) . ' · ' : '' ?>
-            Each adviser handles one advisory section.
+            Create sections, assign one adviser per section, and choose the subjects each teacher can handle.
             <?= $canEdit ? '' : 'View only.' ?>
         </p>
     </div>
 </div>
 
-<?php if ($flash): ?>
-    <div class="alert alert-<?= e($flash[0]) ?>"><?= e($flash[1]) ?></div>
-<?php endif; ?>
+<ul class="nav nav-tabs mb-3">
+    <li class="nav-item"><a class="nav-link <?= $tab === 'sections' ? 'active' : '' ?>" href="teacher_assignments.php">Sections &amp; Advisers</a></li>
+    <li class="nav-item"><a class="nav-link <?= $tab === 'subjects' ? 'active' : '' ?>" href="teacher_assignments.php?tab=subjects">Teacher Subjects</a></li>
+</ul>
 
 <?php if (!$currentYear): ?>
-    <div class="alert alert-warning">
-        There is no current school year, so sections cannot be assigned yet.
-        <?php if (($_SESSION['role'] ?? '') === 'System Administrator'): ?>
-            <a href="school_years.php">Set the current school year</a>.
+    <div class="alert alert-warning">There is no current school year. Start one in School Year Management first.</div>
+<?php elseif ($tab === 'sections'): ?>
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <?php foreach (ENROLLMENT_GRADES as $g): ?>
+            <?php $info = $gradeCounts[$g] ?? null; ?>
+            <a class="btn btn-sm <?= $g === $grade ? 'btn-primary' : 'btn-outline-primary' ?>" href="?grade=<?= urlencode($g) ?>">
+                <?= e($g) ?> <span class="badge text-bg-light"><?= (int)($info['total'] ?? 0) ?></span>
+                <?php if ($info && (int)$info['unassigned']): ?><span class="badge text-bg-warning" title="Without adviser"><?= (int)$info['unassigned'] ?></span><?php endif; ?>
+            </a>
+        <?php endforeach; ?>
+    </div>
+
+    <div class="card p-3 mb-3">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+            <h5 class="mb-0"><?= e($grade) ?> Sections</h5>
+            <?php if ($canEdit): ?>
+                <?php if (!$addOpen): ?>
+                    <a class="btn btn-primary btn-sm" href="<?= e($gradeLink(['add' => 1])) ?>">Add Section</a>
+                <?php endif; ?>
+            <?php endif; ?>
+        </div>
+
+        <?php if ($canEdit && $addOpen): ?>
+            <form method="post" class="border rounded p-3 mb-3" id="new-section">
+                <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                <input type="hidden" name="action" value="save_section">
+                <input type="hidden" name="grade" value="<?= e($grade) ?>">
+                <input type="hidden" name="grade_level" value="<?= e($grade) ?>">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-<?= $isShs ? 4 : 6 ?>">
+                        <label class="form-label" for="new-section-name">Section name</label>
+                        <input class="form-control" id="new-section-name" name="section_name" maxlength="50" required>
+                    </div>
+                    <?php if ($isShs): ?>
+                        <div class="col-md-3">
+                            <label class="form-label" for="new-section-track">Track</label>
+                            <select class="form-select" id="new-section-track" name="shs_track" required>
+                                <?php foreach (SHS_TRACKS as $t): ?><option><?= e($t) ?></option><?php endforeach; ?>
+                            </select>
+                        </div>
+                    <?php endif; ?>
+                    <div class="col-md-3">
+                        <label class="form-label" for="new-section-capacity">Capacity</label>
+                        <input class="form-control" type="number" id="new-section-capacity" name="capacity" min="1" max="100" value="40" required>
+                    </div>
+                    <div class="col-md-2 d-flex gap-1">
+                        <button class="btn btn-primary flex-fill">Create</button>
+                        <a class="btn btn-outline-secondary" href="<?= e($gradeLink()) ?>">Cancel</a>
+                    </div>
+                </div>
+            </form>
+        <?php endif; ?>
+
+        <?php if (!$sections): ?>
+            <p class="text-muted mb-0">No <?= e($grade) ?> sections yet.</p>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead class="table-light">
+                        <tr><th>Section</th><th class="text-center">Learners</th><th>Status</th><th>Adviser</th><?php if ($canEdit): ?><th></th><?php endif; ?></tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($sections as $s): ?>
+                            <?php $sid = (int)$s['section_id']; ?>
+                            <tr>
+                                <td><strong><?= e($s['section_name']) ?></strong><?php if ($s['shs_track']): ?><div class="small text-muted"><?= e($s['shs_track']) ?></div><?php endif; ?></td>
+                                <td class="text-center"><?= (int)$s['seats'] ?> / <?= (int)$s['capacity'] ?></td>
+                                <td><span class="badge <?= $s['section_status'] === 'Open' ? 'text-bg-success' : 'text-bg-secondary' ?>"><?= e($s['section_status']) ?></span></td>
+                                <td style="min-width: 260px;">
+                                    <?php if ($canEdit): ?>
+                                        <form method="post" class="d-flex gap-1">
+                                            <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                            <input type="hidden" name="action" value="assign_adviser">
+                                            <input type="hidden" name="grade" value="<?= e($grade) ?>">
+                                            <input type="hidden" name="section_id" value="<?= $sid ?>">
+                                            <select class="form-select form-select-sm" name="teacher_id" aria-label="Adviser of <?= e($s['section_name']) ?>" onchange="this.form.requestSubmit()">
+                                                <option value="0">No adviser</option>
+                                                <?php foreach ($teachers as $t): ?>
+                                                    <?php $mine = (int)$t['teacher_id'] === (int)$s['adviser_teacher_id']; ?>
+                                                    <option value="<?= (int)$t['teacher_id'] ?>" <?= $mine ? 'selected' : '' ?> <?= !$mine && $t['advises'] ? 'disabled' : '' ?>>
+                                                        <?= e($t['last_name'] . ', ' . $t['first_name'] . (!$mine && $t['advises'] ? ' — advises ' . $t['advises'] : '')) ?>
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </form>
+                                    <?php else: ?>
+                                        <?= $s['adviser_name'] ? e($s['adviser_name']) : '<span class="badge text-bg-warning">No adviser</span>' ?>
+                                    <?php endif; ?>
+                                </td>
+                                <?php if ($canEdit): ?>
+                                    <td class="text-end">
+                                        <?php if ($editSection !== $sid): ?>
+                                            <a class="btn btn-sm btn-outline-primary" href="<?= e($gradeLink(['edit' => $sid])) ?>#section-<?= $sid ?>">Edit</a>
+                                        <?php endif; ?>
+                                    </td>
+                                <?php endif; ?>
+                            </tr>
+                            <?php if ($canEdit && $editSection === $sid): ?>
+                                <tr id="section-<?= $sid ?>">
+                                    <td colspan="5" class="bg-light">
+                                        <form method="post" class="row g-2 align-items-end">
+                                            <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                            <input type="hidden" name="action" value="save_section">
+                                            <input type="hidden" name="grade" value="<?= e($grade) ?>">
+                                            <input type="hidden" name="section_id" value="<?= $sid ?>">
+                                            <div class="col-md-5">
+                                                <label class="form-label" for="name-<?= $sid ?>">Section name</label>
+                                                <input class="form-control form-control-sm" id="name-<?= $sid ?>" name="section_name" maxlength="50" value="<?= e($s['section_name']) ?>" required>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <label class="form-label" for="capacity-<?= $sid ?>">Capacity</label>
+                                                <input class="form-control form-control-sm" type="number" id="capacity-<?= $sid ?>" name="capacity" min="1" max="100" value="<?= (int)$s['capacity'] ?>" required>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label" for="status-<?= $sid ?>">Accepting learners</label>
+                                                <select class="form-select form-select-sm" id="status-<?= $sid ?>" name="section_status">
+                                                    <option value="Open" <?= $s['section_status'] !== 'Closed' ? 'selected' : '' ?>>Yes</option>
+                                                    <option value="Closed" <?= $s['section_status'] === 'Closed' ? 'selected' : '' ?>>No (closed)</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-2 d-flex gap-1">
+                                                <button class="btn btn-primary btn-sm flex-fill">Save</button>
+                                                <a class="btn btn-outline-secondary btn-sm" href="<?= e($gradeLink()) ?>">Cancel</a>
+                                            </div>
+                                        </form>
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php if ($canEdit): ?>
+                <p class="small text-muted mt-2 mb-0">Choosing an adviser makes that teacher a Teacher Adviser right away; removing them returns the account to Teacher.</p>
+            <?php endif; ?>
         <?php endif; ?>
     </div>
 <?php else: ?>
+    <div class="card p-3">
+        <p class="small text-muted">A teacher can handle several subjects. Advisers can only choose teachers assigned to a subject when they build their class schedule.</p>
 
-    <ul class="nav nav-pills mb-3 gap-2">
-        <?php foreach ($grades as $g): ?>
-            <?php $info = $gradeSummary[$g] ?? null; ?>
-            <li class="nav-item">
-                <a class="nav-link border <?= $grade === $g ? 'active' : '' ?>" href="<?= e($selfUrl(['grade' => $g])) ?>">
-                    <?= e($g) ?>
-                    <?php if ($info && (int)$info['unassigned'] > 0): ?>
-                        <span class="badge text-bg-warning ms-1" title="Sections without an adviser"><?= (int)$info['unassigned'] ?></span>
-                    <?php endif; ?>
-                </a>
-            </li>
-        <?php endforeach; ?>
-    </ul>
-
-    <div class="row g-3">
-        <div class="<?= $selected && $canEdit ? 'col-lg-7' : 'col-12' ?>">
-            <div class="card p-3 h-100">
-                <h5 class="mb-3"><?= e($grade) ?> Sections</h5>
-
-                <?php if (!$sections): ?>
-                    <p class="text-muted mb-0">
-                        No <?= e($grade) ?> sections yet. Create them in
-                        <a href="../shared/modules.php?module=enrollments">Enrollment &amp; Sections</a>.
-                    </p>
-                <?php else: ?>
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Section</th>
-                                    <th>Adviser</th>
-                                    <th class="text-center">Enrolled</th>
-                                    <?php if ($canEdit): ?><th></th><?php endif; ?>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($sections as $s): ?>
-                                    <?php
-                                    $isSelected = $selected && (int)$s['section_id'] === (int)$selected['section_id'];
-                                    $capacity = (int)$s['capacity'];
-                                    $enrolled = (int)$s['enrolled'];
-                                    ?>
-                                    <tr class="<?= $isSelected ? 'table-primary' : '' ?>">
-                                        <td>
-                                            <strong><?= e($s['section_name']) ?></strong>
-                                            <?php if ($s['shs_track']): ?>
-                                                <div class="small text-muted"><?= e($s['shs_track']) ?></div>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td>
-                                            <?php if ($s['teacher_id']): ?>
-                                                <?= e($s['first_name'] . ' ' . $s['last_name']) ?>
-                                                <div class="small text-muted"><?= e($s['employee_number']) ?></div>
-                                                <?php if ($s['adviser_role'] !== 'Teacher Adviser'): ?>
-                                                    <span class="badge text-bg-danger">Not a Teacher Adviser account</span>
-                                                <?php endif; ?>
-                                            <?php else: ?>
-                                                <span class="badge text-bg-warning">No adviser</span>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td class="text-center">
-                                            <?= $enrolled ?><?= $capacity ? ' / ' . $capacity : '' ?>
-                                            <?php if ($capacity && $enrolled >= $capacity): ?>
-                                                <div><span class="badge text-bg-danger">Full</span></div>
-                                            <?php endif; ?>
-                                        </td>
-                                        <?php if ($canEdit): ?>
-                                            <td class="text-end">
-                                                <a class="btn btn-sm <?= $isSelected ? 'btn-primary' : 'btn-outline-primary' ?>"
-                                                   href="<?= e($selfUrl(['grade' => $grade, 'section_id' => (int)$s['section_id']])) ?>">
-                                                    <?= $s['teacher_id'] ? 'Change' : 'Assign' ?>
-                                                </a>
-                                            </td>
-                                        <?php endif; ?>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                    <p class="small text-muted mt-2 mb-0">Enrolled counts officially and temporarily enrolled learners.</p>
-                <?php endif; ?>
-            </div>
-        </div>
-
-        <?php if ($selected && $canEdit): ?>
-            <div class="col-lg-5">
-                <div class="card p-3 h-100">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
-                        <h5 class="mb-0">Adviser for <?= e($selected['section_name']) ?></h5>
-                        <a class="btn-close" href="<?= e($selfUrl(['grade' => $grade])) ?>" aria-label="Close"></a>
-                    </div>
-
-                    <p class="small text-muted">
-                        Current adviser:
-                        <strong><?= $selected['teacher_id'] ? e($selected['first_name'] . ' ' . $selected['last_name']) : 'none' ?></strong>
-                    </p>
-
-                    <form method="get" class="d-flex gap-2 mb-3">
-                        <input type="hidden" name="grade" value="<?= e($grade) ?>">
-                        <input type="hidden" name="section_id" value="<?= (int)$selected['section_id'] ?>">
-                        <input class="form-control" name="q" minlength="2" required value="<?= e($search) ?>"
-                               placeholder="Search teacher name or employee number" aria-label="Search teacher">
-                        <button class="btn btn-primary" type="submit">Search</button>
-                    </form>
-
-                    <p class="small text-muted">Only accounts with the Teacher Adviser role are listed.</p>
-
-                    <?php if (mb_strlen($search) >= 2 && !$teachers): ?>
-                        <p class="text-muted">No matching active Teacher Advisers.</p>
-                    <?php endif; ?>
-
-                    <?php foreach ($teachers as $t): ?>
-                        <?php
-                        $advisesOther = $t['advisory_section'] && (int)$t['teacher_id'] !== (int)$selected['teacher_id'];
-                        $isCurrent = (int)$t['teacher_id'] === (int)$selected['teacher_id'];
-                        ?>
-                        <form method="post" class="d-flex justify-content-between align-items-center border-bottom py-2 gap-2">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
-                            <input type="hidden" name="grade" value="<?= e($grade) ?>">
-                            <input type="hidden" name="section_id" value="<?= (int)$selected['section_id'] ?>">
-                            <input type="hidden" name="teacher_id" value="<?= (int)$t['teacher_id'] ?>">
-                            <span>
-                                <?= e($t['first_name'] . ' ' . $t['last_name']) ?>
-                                <span class="small text-muted">· <?= e($t['employee_number']) ?></span>
-                                <?php if ($advisesOther): ?>
-                                    <div class="small text-warning-emphasis">Already advises <?= e($t['advisory_section']) ?></div>
-                                <?php endif; ?>
-                            </span>
-                            <?php if ($isCurrent): ?>
-                                <span class="badge text-bg-success">Current</span>
-                            <?php else: ?>
-                                <button class="btn btn-sm btn-primary" type="submit" <?= $advisesOther ? 'disabled' : '' ?>
-                                        onclick="return confirm('Assign this teacher as adviser of <?= e($selected['section_name']) ?>?');">
-                                    Assign
-                                </button>
-                            <?php endif; ?>
-                        </form>
-                    <?php endforeach; ?>
-
-                    <?php if ($selected['teacher_id']): ?>
-                        <form method="post" class="mt-3">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
-                            <input type="hidden" name="grade" value="<?= e($grade) ?>">
-                            <input type="hidden" name="section_id" value="<?= (int)$selected['section_id'] ?>">
-                            <input type="hidden" name="teacher_id" value="0">
-                            <button class="btn btn-sm btn-outline-danger" type="submit"
-                                    onclick="return confirm('Remove the current adviser from this section?');">
-                                Remove adviser
-                            </button>
-                        </form>
-                    <?php endif; ?>
-
-                    <p class="small text-muted mt-3 mb-0">
-                        Assigning an adviser to a Grade 7–10 section adds any missing standard JHS subjects.
-                        SHS subjects are configured separately.
-                    </p>
-                </div>
-            </div>
+        <?php if (!$teachers): ?>
+            <p class="text-muted mb-0">No active teacher accounts yet. Create them in Manage Accounts.</p>
         <?php endif; ?>
+
+        <?php foreach ($teachers as $teacher): ?>
+            <?php $tid = (int)$teacher['teacher_id']; $mine = $assigned[$tid] ?? []; ?>
+            <details class="border rounded p-2 mb-2">
+                <summary class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span>
+                        <strong><?= e($teacher['last_name'] . ', ' . $teacher['first_name']) ?></strong>
+                        <span class="small text-muted"><?= $teacher['advises'] ? 'Adviser of ' . e($teacher['advises']) . ' · ' : '' ?><?= (int)$teacher['classes'] ?> class(es) this year</span>
+                    </span>
+                    <span class="small">
+                        <?php foreach ($mine as $name): ?><span class="badge text-bg-light border me-1"><?= e($name) ?></span><?php endforeach; ?>
+                        <?php if (!$mine): ?><span class="text-muted">No subjects yet</span><?php endif; ?>
+                    </span>
+                </summary>
+
+                <?php if ($canEdit): ?>
+                    <form method="post" class="mt-3">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                        <input type="hidden" name="action" value="teacher_subjects">
+                        <input type="hidden" name="teacher_id" value="<?= $tid ?>">
+                        <div class="row g-3">
+                            <?php foreach ($subjectsByGrade as $subjectGrade => $gradeSubjects): ?>
+                                <div class="col-sm-6 col-lg-4">
+                                    <div class="fw-semibold small mb-1"><?= e($subjectGrade) ?></div>
+                                    <?php foreach ($gradeSubjects as $subject): ?>
+                                        <?php $sid = (int)$subject['subject_id']; ?>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" name="subject_ids[]" value="<?= $sid ?>" id="ts-<?= $tid ?>-<?= $sid ?>" <?= isset($mine[$sid]) ? 'checked' : '' ?>>
+                                            <label class="form-check-label small" for="ts-<?= $tid ?>-<?= $sid ?>"><?= e($subject['subject_name']) ?></label>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                        <button class="btn btn-primary btn-sm mt-3">Save Subjects</button>
+                    </form>
+                <?php endif; ?>
+            </details>
+        <?php endforeach; ?>
     </div>
 <?php endif; ?>
 

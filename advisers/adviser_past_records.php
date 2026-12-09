@@ -90,7 +90,7 @@ require 'includes/header.php';
         <p>Read-only records of sections you advised in completed school years. Subjects you taught are under <a href="../teachers/teacher_past_records.php">Past Class Records</a>.</p>
     </div>
     <?php if ($student): ?>
-        <button type="button" class="btn btn-outline-primary" onclick="window.print()">Print</button>
+        <?php printButton('Print', 'btn btn-outline-primary'); ?>
     <?php endif; ?>
 </div>
 

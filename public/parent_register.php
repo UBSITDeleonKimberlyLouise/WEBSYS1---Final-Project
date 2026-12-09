@@ -8,6 +8,7 @@ require_once 'includes/functions.php';
 require_once 'includes/flash.php';
 require_once 'includes/ph_address.php';
 require_once 'classes/StudentFiles.php';
+require_once 'includes/notify.php';
 
 $categories = [
     'Incoming'   => 'Incoming (new student)',
@@ -296,6 +297,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach ($uploads as $type => $file) {
             $files->save_file($lrn, $type, $file);
         }
+        notifyRole($pdo, 'School Registrar', 'New parent registration to review',
+            trim(($data['last_name'] ?? '') . ', ' . ($data['first_name'] ?? ''), ', ') . ' (LRN ' . $lrn . ', ' . $category . ') was registered online with '
+            . count($uploads) . ' document(s).',
+            '../registrar/registration_review.php');
         $pdo->commit();
 
         $message = 'Registration submitted with ' . count($uploads) . ' document(s). '

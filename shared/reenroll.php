@@ -7,7 +7,7 @@ require_once 'dbconn.php';
 require_once 'includes/functions.php';
 require_once 'includes/enrollment_helpers.php';
 
-requireRole(['Student', 'School Registrar', 'System Administrator']);
+requireRole(['Student', 'School Registrar']);
 
 $staff = in_array($_SESSION['role'], ['School Registrar', 'System Administrator'], true);
 $msg = '';

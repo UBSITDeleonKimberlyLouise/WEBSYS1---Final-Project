@@ -45,7 +45,7 @@ require 'includes/header.php';
         <p>Your subjects and class schedule for the current school year.</p>
     </div>
     <?php if ($rows): ?>
-        <button type="button" class="btn btn-outline-primary print-action" onclick="window.print()">Print</button>
+        <?php printButton(); ?>
     <?php endif; ?>
 </div>
 

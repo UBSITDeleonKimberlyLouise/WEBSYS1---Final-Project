@@ -8,7 +8,7 @@ require_once 'includes/functions.php';
 require_once 'includes/flash.php';
 require_once 'includes/grading_schedule.php';
 
-requireRole(['System Administrator', 'School Registrar', 'Teacher Adviser', 'Subject Teacher']);
+requireRole(['School Registrar', 'School Head', 'Teacher Adviser', 'Subject Teacher']);
 
 function tleRows(PDO $pdo, string $sql, array $args = []): array
 {
@@ -28,11 +28,19 @@ function tleId($value): int
     return filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 }
 
-$manager = in_array($_SESSION['role'], ['System Administrator', 'School Registrar'], true);
 $uid = (int)$_SESSION['user_id'];
 $tid = (int)(tleOne($pdo, "SELECT teacher_id FROM teachers WHERE user_id = ? AND employment_status = 'Active'", [$uid])['teacher_id'] ?? 0);
 $year = tleOne($pdo, "SELECT school_year_id, school_year_name FROM school_years WHERE year_status = 'Current' LIMIT 1");
 $yearId = (int)($year['school_year_id'] ?? 0);
+$viewAll = in_array($_SESSION['role'], ['School Registrar', 'School Head'], true);
+$mySection = $tid && $yearId ? tleOne(
+    $pdo,
+    "SELECT section_id, grade_level, section_name FROM class_sections
+     WHERE adviser_teacher_id = ? AND school_year_id = ? AND grade_level IN ('Grade 7', 'Grade 8') LIMIT 1",
+    [$tid, $yearId]
+) : null;
+$manager = $_SESSION['role'] === 'Teacher Adviser' && $mySection !== null;
+$mySectionId = (int)($mySection['section_id'] ?? 0);
 $schedule = $yearId ? gradingSchedule($pdo, $yearId) : [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -45,32 +53,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $action = $_POST['action'] ?? '';
 
-        if (in_array($action, ['component', 'group', 'member', 'rotation'], true) && !$manager) {
-            throw new RuntimeException('Only the Admin or Registrar can manage TLE groups and rotations.');
+        if (in_array($action, ['group', 'member', 'rotation'], true) && !$manager) {
+            throw new RuntimeException('Only the adviser of a Grade 7 or 8 section manages its TLE groups and rotations.');
         }
 
         switch ($action) {
-            case 'component':
-                $name = trim((string)($_POST['component_name'] ?? ''));
-                if ($name === '' || mb_strlen($name) > 120) {
-                    throw new RuntimeException('Enter a component name (up to 120 characters).');
-                }
-                $pdo->prepare('INSERT INTO tle_components (component_name) VALUES (?)')->execute([$name]);
-                $message = 'Component added.';
-                break;
-
             case 'group':
-                $sid = tleId($_POST['section_id'] ?? 0);
                 $name = trim((string)($_POST['group_name'] ?? ''));
-                $valid = tleOne(
-                    $pdo,
-                    "SELECT section_id FROM class_sections WHERE section_id = ? AND school_year_id = ? AND grade_level IN ('Grade 7', 'Grade 8')",
-                    [$sid, $yearId]
-                );
-                if (!$valid || $name === '' || mb_strlen($name) > 60) {
-                    throw new RuntimeException('Choose a Grade 7 or 8 section and enter a group name (up to 60 characters).');
+                if ($name === '' || mb_strlen($name) > 60) {
+                    throw new RuntimeException('Enter a group name (up to 60 characters).');
                 }
-                $pdo->prepare('INSERT INTO tle_groups (section_id, group_name) VALUES (?, ?)')->execute([$sid, $name]);
+                if (tleOne($pdo, 'SELECT group_id FROM tle_groups WHERE section_id = ? AND group_name = ?', [$mySectionId, $name])) {
+                    throw new RuntimeException('Your section already has a group named ' . $name . '.');
+                }
+                $pdo->prepare('INSERT INTO tle_groups (section_id, group_name) VALUES (?, ?)')->execute([$mySectionId, $name]);
                 $message = 'Group created.';
                 break;
 
@@ -82,10 +78,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     "SELECT e.enrollment_id
                      FROM enrollments e
                      JOIN tle_groups tg ON tg.section_id = e.section_id
-                     WHERE e.enrollment_id = ? AND tg.group_id = ? AND e.school_year_id = ?
-                       AND e.grade_level IN ('Grade 7', 'Grade 8')
-                       AND e.enrollment_status NOT IN ('Rejected', 'Withdrawn')",
-                    [$eid, $gid, $yearId]
+                     WHERE e.enrollment_id = ? AND tg.group_id = ? AND e.school_year_id = ? AND tg.section_id = ?
+                       AND e.enrollment_status IN ('Officially Enrolled', 'Temporarily Enrolled')",
+                    [$eid, $gid, $yearId, $mySectionId]
                 );
                 if (!$valid) {
                     throw new RuntimeException("The learner must be enrolled in the group's section.");
@@ -105,13 +100,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $teacherId = tleId($_POST['teacher_id'] ?? 0);
 
                 $valid = $term <= 3
-                    && tleOne($pdo, "SELECT tg.group_id FROM tle_groups tg JOIN class_sections cs ON cs.section_id = tg.section_id
-                                     WHERE tg.group_id = ? AND cs.school_year_id = ?", [$gid, $yearId])
+                    && tleOne($pdo, 'SELECT group_id FROM tle_groups WHERE group_id = ? AND section_id = ?', [$gid, $mySectionId])
                     && tleOne($pdo, 'SELECT component_id FROM tle_components WHERE component_id = ?', [$cid])
                     && tleOne($pdo, "SELECT teacher_id FROM teachers WHERE teacher_id = ? AND employment_status = 'Active'", [$teacherId]);
 
                 if (!$valid) {
-                    throw new RuntimeException('Choose a valid group, term, component and teacher.');
+                    throw new RuntimeException('Choose one of your groups, a term, a TLE component and a teacher.');
                 }
                 if (tleOne($pdo, 'SELECT rotation_id FROM tle_group_rotations WHERE group_id = ? AND term_no = ?', [$gid, $term])) {
                     throw new RuntimeException('This group already has a rotation for that term.');
@@ -199,40 +193,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$sections = $yearId ? tleRows(
-    $pdo,
-    "SELECT section_id, grade_level, section_name FROM class_sections
-     WHERE school_year_id = ? AND grade_level IN ('Grade 7', 'Grade 8')
-     ORDER BY grade_level, section_name",
-    [$yearId]
-) : [];
+$scope = $viewAll ? '' : ' AND (r.teacher_id = ' . $tid . ($manager ? ' OR tg.section_id = ' . $mySectionId : '') . ')';
 
-$groups = $yearId ? tleRows(
+$groups = $manager ? tleRows(
     $pdo,
-    "SELECT tg.group_id, tg.group_name, cs.grade_level, cs.section_name,
+    "SELECT tg.group_id, tg.group_name,
             (SELECT COUNT(*) FROM tle_group_members m WHERE m.group_id = tg.group_id) AS members
-     FROM tle_groups tg
-     JOIN class_sections cs ON cs.section_id = tg.section_id
-     WHERE cs.school_year_id = ?
-     ORDER BY cs.grade_level, cs.section_name, tg.group_name",
-    [$yearId]
+     FROM tle_groups tg WHERE tg.section_id = ? ORDER BY tg.group_name",
+    [$mySectionId]
 ) : [];
 
-$students = $yearId ? tleRows(
+$ungrouped = $manager ? tleRows(
     $pdo,
-    "SELECT e.enrollment_id, e.student_lrn, cs.section_name, CONCAT(s.last_name, ', ', s.first_name) AS student_name
-     FROM enrollments e
-     JOIN students s ON s.student_lrn = e.student_lrn
-     JOIN class_sections cs ON cs.section_id = e.section_id
-     WHERE e.school_year_id = ? AND e.grade_level IN ('Grade 7', 'Grade 8')
-       AND e.enrollment_status NOT IN ('Rejected', 'Withdrawn')
+    "SELECT e.enrollment_id, CONCAT(s.last_name, ', ', s.first_name) AS student_name
+     FROM enrollments e JOIN students s ON s.student_lrn = e.student_lrn
+     WHERE e.section_id = ? AND e.enrollment_status IN ('Officially Enrolled', 'Temporarily Enrolled')
        AND NOT EXISTS (SELECT 1 FROM tle_group_members m WHERE m.enrollment_id = e.enrollment_id)
-     ORDER BY cs.section_name, s.last_name, s.first_name",
-    [$yearId]
+     ORDER BY s.last_name, s.first_name",
+    [$mySectionId]
 ) : [];
 
-$components = tleRows($pdo, 'SELECT component_id, component_name FROM tle_components ORDER BY component_name');
-$teachers = tleRows($pdo, "SELECT teacher_id, CONCAT(last_name, ', ', first_name) AS teacher_name FROM teachers WHERE employment_status = 'Active' ORDER BY last_name, first_name");
+$components = $manager ? tleRows($pdo, 'SELECT component_id, component_name FROM tle_components ORDER BY component_name') : [];
+$teachers = $manager ? tleRows(
+    $pdo,
+    "SELECT t.teacher_id, CONCAT(t.last_name, ', ', t.first_name) AS teacher_name
+     FROM teachers t JOIN users u ON u.user_id = t.user_id
+     WHERE t.employment_status = 'Active' AND u.account_status = 'Active' AND u.role IN ('Subject Teacher', 'Teacher Adviser')
+     ORDER BY t.last_name, t.first_name"
+) : [];
 
 $rotations = $yearId ? tleRows(
     $pdo,
@@ -243,7 +231,7 @@ $rotations = $yearId ? tleRows(
      JOIN class_sections cs ON cs.section_id = tg.section_id
      JOIN tle_components c ON c.component_id = r.component_id
      JOIN teachers t ON t.teacher_id = r.teacher_id
-     WHERE cs.school_year_id = ?" . ($manager ? '' : ' AND r.teacher_id = ' . $tid) . "
+     WHERE cs.school_year_id = ?" . $scope . "
      ORDER BY cs.grade_level, cs.section_name, tg.group_name, r.term_no",
     [$yearId]
 ) : [];
@@ -260,7 +248,7 @@ $roster = $yearId ? tleRows(
      JOIN enrollments e ON e.enrollment_id = m.enrollment_id AND e.section_id = tg.section_id AND e.school_year_id = cs.school_year_id
      JOIN students s ON s.student_lrn = e.student_lrn
      LEFT JOIN tle_term_grades g ON g.enrollment_id = e.enrollment_id AND g.rotation_id = r.rotation_id
-     WHERE cs.school_year_id = ? AND e.enrollment_status NOT IN ('Rejected', 'Withdrawn')" . ($manager ? '' : ' AND r.teacher_id = ' . $tid) . "
+     WHERE cs.school_year_id = ? AND e.enrollment_status NOT IN ('Rejected', 'Withdrawn')" . $scope . "
      ORDER BY r.term_no, cs.section_name, tg.group_name, s.last_name, s.first_name",
     [$yearId]
 ) : [];
@@ -270,106 +258,108 @@ require 'includes/header.php';
 
 <div class="page-heading">
     <div>
-        <h1>Grade 7–8 TLE Group Rotation</h1>
-        <p>School year <?= e($year['school_year_name'] ?? 'not set') ?>. Each group rotates through a TLE component every term.</p>
+        <h1>Grade 7–8 TLE Groups</h1>
+        <p>
+            School year <?= e($year['school_year_name'] ?? 'not set') ?>.
+            <?= $manager ? 'Group your learners and assign each group a TLE component and teacher every term.' : 'Each group rotates through a TLE component every term.' ?>
+        </p>
     </div>
 </div>
 
 <?php renderFlash(); ?>
 
 <?php if ($manager): ?>
-    <div class="row g-3 mb-3">
-        <div class="col-md-6 col-xl-3">
-            <div class="card p-3 h-100">
-                <h6>1. Add component</h6>
-                <form method="post">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
-                    <input type="hidden" name="action" value="component">
-                    <input class="form-control mb-2" name="component_name" maxlength="120" required placeholder="e.g. Cookery">
-                    <button class="btn btn-primary btn-sm">Add</button>
-                </form>
-            </div>
-        </div>
+    <div class="card p-3 mb-3">
+        <h5 class="mb-0"><?= e($mySection['grade_level'] . ' · ' . $mySection['section_name']) ?></h5>
+        <p class="small text-muted mb-0">TLE components (such as Cookery or ICT) are added by the Administrator or Registrar in Subjects.</p>
+    </div>
 
-        <div class="col-md-6 col-xl-3">
+    <div class="row g-3 mb-3">
+        <div class="col-lg-4">
             <div class="card p-3 h-100">
-                <h6>2. Create group</h6>
-                <form method="post">
+                <h6>1. Groups</h6>
+                <ul class="list-unstyled small mb-2">
+                    <?php foreach ($groups as $g): ?>
+                        <li><?= e($g['group_name']) ?> <span class="text-muted">(<?= (int)$g['members'] ?> learners)</span></li>
+                    <?php endforeach; ?>
+                    <?php if (!$groups): ?><li class="text-muted">No groups yet.</li><?php endif; ?>
+                </ul>
+                <form method="post" class="d-flex gap-2">
                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                     <input type="hidden" name="action" value="group">
-                    <select class="form-select mb-2" name="section_id" required>
-                        <option value="">Section</option>
-                        <?php foreach ($sections as $s): ?>
-                            <option value="<?= (int)$s['section_id'] ?>"><?= e($s['grade_level'] . ' / ' . $s['section_name']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                    <input class="form-control mb-2" name="group_name" maxlength="60" required placeholder="Group name">
-                    <button class="btn btn-primary btn-sm">Create</button>
-                </form>
-            </div>
-        </div>
-
-        <div class="col-md-6 col-xl-3">
-            <div class="card p-3 h-100">
-                <h6>3. Add learner to group</h6>
-                <form method="post">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
-                    <input type="hidden" name="action" value="member">
-                    <select class="form-select mb-2" name="group_id" required>
-                        <option value="">Group</option>
-                        <?php foreach ($groups as $g): ?>
-                            <option value="<?= (int)$g['group_id'] ?>"><?= e($g['section_name'] . ' / ' . $g['group_name'] . ' (' . $g['members'] . ')') ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                    <select class="form-select mb-2" name="enrollment_id" required>
-                        <option value="">Learner without a group</option>
-                        <?php foreach ($students as $s): ?>
-                            <option value="<?= (int)$s['enrollment_id'] ?>"><?= e($s['section_name'] . ' — ' . $s['student_name']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
+                    <input class="form-control form-control-sm" name="group_name" maxlength="60" required placeholder="New group name" aria-label="New group name">
                     <button class="btn btn-primary btn-sm">Add</button>
                 </form>
             </div>
         </div>
 
-        <div class="col-md-6 col-xl-3">
+        <div class="col-lg-4">
             <div class="card p-3 h-100">
-                <h6>4. Assign term rotation</h6>
-                <form method="post">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
-                    <input type="hidden" name="action" value="rotation">
-                    <select class="form-select mb-2" name="group_id" required>
-                        <option value="">Group</option>
-                        <?php foreach ($groups as $g): ?>
-                            <option value="<?= (int)$g['group_id'] ?>"><?= e($g['section_name'] . ' / ' . $g['group_name']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                    <select class="form-select mb-2" name="term_no">
-                        <option value="1">Term 1</option>
-                        <option value="2">Term 2</option>
-                        <option value="3">Term 3</option>
-                    </select>
-                    <select class="form-select mb-2" name="component_id" required>
-                        <option value="">Component</option>
-                        <?php foreach ($components as $c): ?>
-                            <option value="<?= (int)$c['component_id'] ?>"><?= e($c['component_name']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                    <select class="form-select mb-2" name="teacher_id" required>
-                        <option value="">Teacher</option>
-                        <?php foreach ($teachers as $t): ?>
-                            <option value="<?= (int)$t['teacher_id'] ?>"><?= e($t['teacher_name']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                    <button class="btn btn-primary btn-sm">Assign</button>
-                </form>
+                <h6>2. Put a learner in a group</h6>
+                <?php if (!$groups || !$ungrouped): ?>
+                    <p class="small text-muted mb-0"><?= !$groups ? 'Create a group first.' : 'Every learner in your section has a group.' ?></p>
+                <?php else: ?>
+                    <form method="post">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                        <input type="hidden" name="action" value="member">
+                        <select class="form-select form-select-sm mb-2" name="enrollment_id" required aria-label="Learner">
+                            <option value="">Learner (<?= count($ungrouped) ?> without a group)</option>
+                            <?php foreach ($ungrouped as $u): ?><option value="<?= (int)$u['enrollment_id'] ?>"><?= e($u['student_name']) ?></option><?php endforeach; ?>
+                        </select>
+                        <select class="form-select form-select-sm mb-2" name="group_id" required aria-label="Group">
+                            <option value="">Group</option>
+                            <?php foreach ($groups as $g): ?><option value="<?= (int)$g['group_id'] ?>"><?= e($g['group_name']) ?></option><?php endforeach; ?>
+                        </select>
+                        <button class="btn btn-primary btn-sm">Add to Group</button>
+                    </form>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card p-3 h-100">
+                <h6>3. Assign a term rotation</h6>
+                <?php if (!$groups || !$components): ?>
+                    <p class="small text-muted mb-0"><?= !$groups ? 'Create a group first.' : 'No TLE components yet. Ask the Registrar or Administrator to add them in Subjects.' ?></p>
+                <?php else: ?>
+                    <form method="post">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                        <input type="hidden" name="action" value="rotation">
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <select class="form-select form-select-sm" name="group_id" required aria-label="Group">
+                                    <option value="">Group</option>
+                                    <?php foreach ($groups as $g): ?><option value="<?= (int)$g['group_id'] ?>"><?= e($g['group_name']) ?></option><?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <select class="form-select form-select-sm" name="term_no" aria-label="Term">
+                                    <?php for ($t = 1; $t <= 3; $t++): ?><option value="<?= $t ?>">Term <?= $t ?></option><?php endfor; ?>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <select class="form-select form-select-sm" name="component_id" required aria-label="Component">
+                                    <option value="">Component</option>
+                                    <?php foreach ($components as $c): ?><option value="<?= (int)$c['component_id'] ?>"><?= e($c['component_name']) ?></option><?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <select class="form-select form-select-sm" name="teacher_id" required aria-label="Teacher">
+                                    <option value="">Teacher</option>
+                                    <?php foreach ($teachers as $t): ?><option value="<?= (int)$t['teacher_id'] ?>"><?= e($t['teacher_name']) ?></option><?php endforeach; ?>
+                                </select>
+                            </div>
+                        </div>
+                        <button class="btn btn-primary btn-sm mt-2">Assign</button>
+                    </form>
+                <?php endif; ?>
             </div>
         </div>
     </div>
 <?php endif; ?>
 
 <div class="card p-3 mb-3">
-    <h5><?= $manager ? 'Rotations' : 'My TLE Rotations' ?></h5>
+    <h5><?= $viewAll ? 'All TLE Rotations' : ($manager ? 'My Section\'s Rotations' : 'My TLE Rotations') ?></h5>
     <div class="table-responsive">
         <table class="table table-sm">
             <thead><tr><th>Section</th><th>Group</th><th>Term</th><th>Component</th><th>Teacher</th><th>Encoding</th></tr></thead>

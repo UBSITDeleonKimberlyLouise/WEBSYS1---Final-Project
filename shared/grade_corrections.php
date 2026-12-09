@@ -6,12 +6,14 @@ session_start();
 require_once 'dbconn.php';
 require_once 'includes/functions.php';
 require_once 'includes/grading_schedule.php';
+require_once 'includes/flash.php';
+require_once 'includes/class_schedule.php';
 
-requireRole(['System Administrator', 'School Registrar', 'School Head']);
+requireRole(['System Administrator']);
 
 $role       = $_SESSION['role'];
 $isAdmin    = $role === 'System Administrator';
-$canReview  = in_array($role, ['System Administrator', 'School Registrar'], true);
+$canReview  = $isAdmin;
 $error      = '';
 $message    = '';
 
@@ -29,11 +31,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new Exception('Only the System Administrator can change the grading schedule.');
             }
 
-            $q = $pdo->query("SELECT school_year_id FROM school_years WHERE year_status = 'Current' FOR UPDATE");
-            $year = $q->fetchColumn();
-            if (!$year || $q->fetchColumn()) {
+            $q = $pdo->query("SELECT school_year_id, start_date, end_date FROM school_years WHERE year_status = 'Current' FOR UPDATE");
+            $currentYears = $q->fetchAll(PDO::FETCH_ASSOC);
+            if (count($currentYears) !== 1) {
                 throw new Exception('Exactly one current school year is required.');
             }
+            $year = (int)$currentYears[0]['school_year_id'];
+            $yearStart = $currentYears[0]['start_date'];
 
             $old    = gradingSchedule($pdo, $year);
             $new    = [];
@@ -44,8 +48,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             for ($i = 1; $i <= 3; $i++) {
-                $start  = $_POST['start'][$i] ?? '';
-                $end    = $_POST['end'][$i] ?? '';
+                $start  = $i === 1 && $yearStart ? $yearStart : (string)($_POST['start'][$i] ?? '');
+                $end    = (string)($_POST['end'][$i] ?? '');
                 $closed = isset($_POST['closed'][$i]) ? 1 : 0;
 
                 foreach ([$start, $end] as $date) {
@@ -80,11 +84,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $save->execute([$year, $term, $row['start_date'], $row['end_date'], $row['manually_closed']]);
             }
 
+            $pdo->prepare('UPDATE school_years SET start_date = ?, end_date = ? WHERE school_year_id = ?')
+                ->execute([$new[1]['start_date'], $new[3]['end_date'], $year]);
+
             $pdo->prepare(
                 'INSERT INTO grading_schedule_history (school_year_id, changed_by, old_schedule, new_schedule, reason) VALUES (?, ?, ?, ?, ?)'
             )->execute([$year, $uid, json_encode($old), json_encode($new), $reason]);
 
-            $message = 'Grading schedule saved.';
+            $message = 'Grading schedule saved. The school year now ends on ' . date('F j, Y', strtotime($new[3]['end_date'])) . '.';
+        } elseif (in_array($action, ['add_slot', 'delete_slot'], true)) {
+            if (!$isAdmin) {
+                throw new Exception('Only the System Administrator can change class time slots.');
+            }
+            if ($action === 'delete_slot') {
+                $pdo->prepare('DELETE FROM class_time_slots WHERE slot_id = ?')->execute([(int)($_POST['slot_id'] ?? 0)]);
+                $message = 'Time slot removed. Classes already scheduled at that time keep their schedule.';
+            } else {
+                $start = (string)($_POST['start_time'] ?? '');
+                $end = (string)($_POST['end_time'] ?? '');
+                foreach ([$start, $end] as $time) {
+                    if (!preg_match('/^([01][0-9]|2[0-3]):[0-5][0-9]$/', $time)) {
+                        throw new Exception('Enter valid start and end times.');
+                    }
+                }
+                if ($start >= $end) {
+                    throw new Exception('The end time must be later than the start time.');
+                }
+                $overlap = $pdo->prepare('SELECT start_time, end_time FROM class_time_slots WHERE start_time < ? AND end_time > ?');
+                $overlap->execute([$end . ':00', $start . ':00']);
+                if ($slot = $overlap->fetch(PDO::FETCH_ASSOC)) {
+                    throw new Exception('That time overlaps the ' . scheduleTimeLabel($slot['start_time'], $slot['end_time']) . ' slot.');
+                }
+                $pdo->prepare('INSERT INTO class_time_slots (start_time, end_time) VALUES (?, ?)')->execute([$start . ':00', $end . ':00']);
+                $message = 'Time slot added.';
+            }
         } elseif (in_array($action, ['approve', 'reject'], true)) {
             if (!$canReview) {
                 throw new Exception('Your account can view correction requests but cannot review them.');
@@ -128,16 +161,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = $ex instanceof PDOException ? 'Unable to save.' : $ex->getMessage();
         error_log($ex->getMessage());
     }
+
+    $postedAction = (string)($_POST['action'] ?? '');
+    $returnTab = $postedAction === 'schedule' ? 'schedule' : (in_array($postedAction, ['add_slot', 'delete_slot'], true) ? 'slots' : 'corrections');
+    flashRedirect('grade_corrections.php?tab=' . $returnTab, $error !== '' ? 'danger' : 'success', $error !== '' ? $error : $message);
 }
 
-$tabs = ['monitoring' => 'Submission Monitoring', 'schedule' => 'Grading Schedule', 'corrections' => 'Correction Requests'];
+$tabs = ['monitoring' => 'Submission Monitoring', 'slots' => 'Class Time Slots', 'schedule' => 'Grading Schedule', 'corrections' => 'Correction Requests'];
 $tab = array_key_exists($_GET['tab'] ?? '', $tabs) ? $_GET['tab'] : 'monitoring';
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $tab = ($_POST['action'] ?? '') === 'schedule' ? 'schedule' : 'corrections';
-}
+$slots = $tab === 'slots' ? classTimeSlots($pdo) : [];
 
 $year = $pdo->query(
-    "SELECT school_year_id, school_year_name, open_grading_term FROM school_years WHERE year_status = 'Current'"
+    "SELECT school_year_id, school_year_name, open_grading_term, start_date, end_date FROM school_years WHERE year_status = 'Current'"
 )->fetch();
 
 $schedule = $year ? gradingSchedule($pdo, $year['school_year_id']) : [];
@@ -294,20 +329,14 @@ require 'includes/header.php';
         <h1>Grading Management</h1>
         <p>
             <?= $year ? 'School Year ' . e($year['school_year_name']) . ' · ' : '' ?>
-            Monitor grade encoding, set term deadlines and review correction requests.
+            Monitor grade encoding, set term deadlines, review correction requests and set the class time slots.
         </p>
     </div>
     <?php if ($tab === 'monitoring' && $year): ?>
-        <button class="btn btn-outline-primary no-print" type="button" onclick="window.print()">Print</button>
+        <?php printButton('Print', 'btn btn-outline-primary no-print'); ?>
     <?php endif; ?>
 </div>
 
-<?php if ($error): ?>
-    <div class="alert alert-danger"><?= e($error) ?></div>
-<?php endif; ?>
-<?php if ($message): ?>
-    <div class="alert alert-success"><?= e($message) ?></div>
-<?php endif; ?>
 
 <ul class="nav nav-tabs mb-3 no-print">
     <?php foreach ($tabs as $key => $label): ?>
@@ -322,7 +351,51 @@ require 'includes/header.php';
     <?php endforeach; ?>
 </ul>
 
-<?php if (!$year && $tab !== 'corrections'): ?>
+<?php if ($tab === 'slots'): ?>
+
+    <div class="card p-3" style="max-width: 640px;">
+        <h5 class="mb-1">Class Time Slots</h5>
+        <p class="small text-muted">Advisers schedule each subject in one of these slots in Class Setup. Existing schedules are kept when a slot changes.</p>
+
+        <table class="table table-sm align-middle">
+            <tbody>
+                <?php foreach ($slots as $slot): ?>
+                    <tr>
+                        <td><?= e($slot['label']) ?></td>
+                        <?php if ($isAdmin): ?>
+                            <td class="text-end">
+                                <form method="post" onsubmit="return confirm('Remove this time slot?');">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                    <input type="hidden" name="action" value="delete_slot">
+                                    <input type="hidden" name="slot_id" value="<?= (int)$slot['id'] ?>">
+                                    <button class="btn btn-sm btn-outline-danger">Remove</button>
+                                </form>
+                            </td>
+                        <?php endif; ?>
+                    </tr>
+                <?php endforeach; ?>
+                <?php if (!$slots): ?><tr><td class="text-muted">No time slots yet.</td></tr><?php endif; ?>
+            </tbody>
+        </table>
+
+        <?php if ($isAdmin): ?>
+            <form method="post" class="row g-2 align-items-end">
+                <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                <input type="hidden" name="action" value="add_slot">
+                <div class="col-5">
+                    <label class="form-label" for="slot-start">Start</label>
+                    <input class="form-control" type="time" id="slot-start" name="start_time" required>
+                </div>
+                <div class="col-5">
+                    <label class="form-label" for="slot-end">End</label>
+                    <input class="form-control" type="time" id="slot-end" name="end_time" required>
+                </div>
+                <div class="col-2"><button class="btn btn-primary w-100">Add</button></div>
+            </form>
+        <?php endif; ?>
+    </div>
+
+<?php elseif (!$year && $tab !== 'corrections'): ?>
     <div class="alert alert-warning">There is no current school year.</div>
 
 <?php elseif ($tab === 'monitoring'): ?>
@@ -457,7 +530,10 @@ require 'includes/header.php';
 
     <div class="card p-3">
         <h5 class="mb-1"><?= e($year['school_year_name']) ?> Grading Schedule</h5>
-        <p class="text-muted small">The end date of each term is the grade submission deadline used in Submission Monitoring.</p>
+        <p class="text-muted small">
+            The end date of each term is the grade submission deadline used in Submission Monitoring.
+            Term 1 starts on the first day of the school year, and the end of Term 3 is the last day of the school year.
+        </p>
 
         <?php if ($isAdmin): ?>
             <form method="post">
@@ -472,18 +548,33 @@ require 'includes/header.php';
                 </thead>
                 <tbody>
                     <?php for ($i = 1; $i <= 3; $i++): ?>
-                        <?php $r = $schedule[$i] ?? null; ?>
+                        <?php
+                        $r = $schedule[$i] ?? null;
+                        $startValue = $i === 1 && $year['start_date'] ? $year['start_date'] : ($r['start_date'] ?? '');
+                        $endValue = $r['end_date'] ?? ($i === 3 ? (string)$year['end_date'] : '');
+                        ?>
                         <tr>
                             <td>Term <?= $i ?></td>
                             <?php if ($isAdmin): ?>
-                                <td><input type="date" class="form-control" name="start[<?= $i ?>]" value="<?= e($r['start_date'] ?? '') ?>" required></td>
-                                <td><input type="date" class="form-control" name="end[<?= $i ?>]" value="<?= e($r['end_date'] ?? '') ?>" required></td>
+                                <td>
+                                    <?php if ($i === 1 && $year['start_date']): ?>
+                                        <input type="date" class="form-control" value="<?= e($startValue) ?>" readonly aria-label="Term 1 start">
+                                        <div class="form-text">Start of the school year. Change it in <a href="../admin/school_years.php">School Year Management</a>.</div>
+                                    <?php else: ?>
+                                        <input type="date" class="form-control" name="start[<?= $i ?>]" value="<?= e($startValue) ?>" required aria-label="Term <?= $i ?> start">
+                                        <?php if ($i === 1): ?><div class="form-text">Also saved as the start of the school year.</div><?php endif; ?>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <input type="date" class="form-control" name="end[<?= $i ?>]" value="<?= e($endValue) ?>" required aria-label="Term <?= $i ?> end">
+                                    <?php if ($i === 3): ?><div class="form-text">Also sets the end of the school year.</div><?php endif; ?>
+                                </td>
                                 <td><?= e(gradingState($r)) ?></td>
                                 <td><input type="checkbox" class="form-check-input" name="closed[<?= $i ?>]" <?= $r && $r['manually_closed'] ? 'checked' : '' ?>
                                            aria-label="Manually close Term <?= $i ?>"></td>
                             <?php else: ?>
-                                <td><?= e($r['start_date'] ?? '—') ?></td>
-                                <td><?= e($r['end_date'] ?? '—') ?></td>
+                                <td><?= e($startValue ?: '—') ?></td>
+                                <td><?= e($endValue ?: '—') ?></td>
                                 <td><?= e(gradingState($r)) ?></td>
                                 <td><?= $r && $r['manually_closed'] ? 'Yes' : 'No' ?></td>
                             <?php endif; ?>

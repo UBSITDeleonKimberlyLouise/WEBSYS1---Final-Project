@@ -74,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $temporary = temporaryPassword();
 
-        $pdo->prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE user_id = ?')
+        $pdo->prepare('UPDATE users SET password_hash = ?, must_change_password = 1, credentials_issued_at = NOW() WHERE user_id = ?')
             ->execute([password_hash($temporary, PASSWORD_DEFAULT), $request['user_id']]);
 
         $pdo->prepare(

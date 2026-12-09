@@ -65,7 +65,7 @@ require 'includes/header.php';
         <p>Read-only grades from subjects you taught in completed school years.</p>
     </div>
     <?php if ($selected): ?>
-        <button type="button" class="btn btn-outline-primary" onclick="window.print()">Print</button>
+        <?php printButton('Print', 'btn btn-outline-primary'); ?>
     <?php endif; ?>
 </div>
 

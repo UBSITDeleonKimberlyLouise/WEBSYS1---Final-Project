@@ -46,7 +46,7 @@ $recent = $q->fetchAll(PDO::FETCH_ASSOC);
 
 $announcements = array_slice(visibleAnnouncements($pdo, $_SESSION['role']), 0, 3);
 
-$labels = ['Passed' => 'Completed', 'Failed' => 'For Follow-up', 'Pending' => 'Pending'];
+$labels = ['Passed' => 'Approved', 'Failed' => 'Rejected', 'Pending' => 'Pending'];
 
 require 'includes/header.php';
 ?>
@@ -62,8 +62,8 @@ require 'includes/header.php';
 <div class="row g-3 mb-4">
     <?php foreach ([
         ['Pending interviews', $stats['pending'], 'Incoming learners and transferees waiting'],
-        ['Completed', $stats['passed'], 'Interviewed this school year'],
-        ['For follow-up', $stats['failed'], 'Need another session'],
+        ['Approved', $stats['passed'], 'Interviewed this school year'],
+        ['Rejected', $stats['failed'], 'Need follow-up'],
         ['Not required', $stats['not_required'], 'Returning and Balik-Aral learners'],
     ] as [$label, $value, $hint]): ?>
         <div class="col-6 col-lg-3">

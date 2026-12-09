@@ -1,10 +1,11 @@
 <?php
 
 require_once __DIR__ . '/../includes/passwords.php';
+require_once __DIR__ . '/../includes/notify.php';
 
 final class StudentAccount
 {
-    public static function ensure(PDO $pdo, string $lrn, int $operator): string
+    public static function ensure(PDO $pdo, string $lrn, int $operator): ?string
     {
         if (!$pdo->inTransaction()) {
             throw new LogicException('Student account creation must run inside a transaction.');
@@ -21,7 +22,7 @@ final class StudentAccount
             throw new RuntimeException('Student not found.');
         }
         if (!empty($student['user_id'])) {
-            return '';
+            return null;
         }
 
         $password = temporaryPassword();
@@ -31,11 +32,30 @@ final class StudentAccount
         $pdo->prepare('UPDATE students SET user_id = ? WHERE student_lrn = ?')
             ->execute([(int)$pdo->lastInsertId(), $lrn]);
 
-        return ' Student account created. Username: ' . $lrn . ' | Temporary password: ' . $password
-            . '. Give it to the learner privately; a password change is required at first login.';
+        notifyStudent($pdo, $lrn, 'Welcome to the ELTNHS portal',
+            'Your student account is ready. Check My Requirements to see what you still need for official enrollment.',
+            '../students/student_requirements.php');
+
+        return $password;
     }
 
-    public static function forEnrollment(PDO $pdo, int $enrollmentId, int $operator): string
+    public static function issuePassword(PDO $pdo, string $lrn): string
+    {
+        $q = $pdo->prepare("SELECT u.user_id FROM students s JOIN users u ON u.user_id = s.user_id WHERE s.student_lrn = ? AND u.role = 'Student' FOR UPDATE");
+        $q->execute([$lrn]);
+        $userId = (int)$q->fetchColumn();
+        if (!$userId) {
+            throw new RuntimeException('This learner has no student account yet.');
+        }
+
+        $password = temporaryPassword();
+        $pdo->prepare('UPDATE users SET password_hash = ?, must_change_password = 1, credentials_issued_at = NOW() WHERE user_id = ?')
+            ->execute([password_hash($password, PASSWORD_DEFAULT), $userId]);
+
+        return $password;
+    }
+
+    public static function forEnrollment(PDO $pdo, int $enrollmentId, int $operator): ?string
     {
         $q = $pdo->prepare(
             "SELECT e.student_lrn
@@ -48,6 +68,6 @@ final class StudentAccount
         $q->execute([$enrollmentId]);
         $lrn = $q->fetchColumn();
 
-        return $lrn ? self::ensure($pdo, (string)$lrn, $operator) : '';
+        return $lrn ? self::ensure($pdo, (string)$lrn, $operator) : null;
     }
 }

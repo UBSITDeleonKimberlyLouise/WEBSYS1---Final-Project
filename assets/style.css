@@ -300,6 +300,23 @@ body {
     font-size: 13px;
 }
 
+.form-select {
+    padding-right: 34px;
+    background-position: right 11px center;
+    text-overflow: ellipsis;
+}
+
+.form-select-sm {
+    padding: 5px 30px 5px 9px;
+    background-position: right 9px center;
+    font-size: 12px;
+}
+
+.form-control-sm {
+    padding: 5px 9px;
+    font-size: 12px;
+}
+
 .form-control:focus,
 .form-select:focus {
     border-color: #4772ae;
@@ -624,7 +641,49 @@ body {
     }
 }
 
+.print-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 24px;
+    background: #1c478b;
+    color: #fff;
+    font-weight: 600;
+}
+
+.print-view {
+    background: #fff;
+}
+
+.print-view .main-content {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 24px;
+}
+
+.print-view .main-content .btn,
+.print-view .main-content .print-action,
+.print-view .main-content .no-print,
+.print-view .main-content form,
+.print-view .main-content .nav-tabs,
+.print-view .main-content details > summary {
+    display: none !important;
+}
+
+.print-view .main-content .card {
+    border: 0;
+    box-shadow: none;
+}
+
 @media print {
+    .print-toolbar {
+        display: none !important;
+    }
+
     @page {
         size: A4;
         margin: 13mm;

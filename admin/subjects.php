@@ -131,6 +131,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $message = addSubject($pdo, $_POST);
         } elseif ($action === 'remove') {
             $message = removeSubject($pdo, (int)($_POST['subject_id'] ?? 0));
+        } elseif ($action === 'add_component') {
+            $name = trim((string)($_POST['component_name'] ?? ''));
+            if ($name === '' || mb_strlen($name) > 120) {
+                throw new RuntimeException('Enter a TLE component name of up to 120 characters.');
+            }
+            $exists = $pdo->prepare('SELECT 1 FROM tle_components WHERE component_name = ?');
+            $exists->execute([$name]);
+            if ($exists->fetchColumn()) {
+                throw new RuntimeException($name . ' is already a TLE component.');
+            }
+            $pdo->prepare('INSERT INTO tle_components (component_name) VALUES (?)')->execute([$name]);
+            $message = 'TLE component added. Grade 7–8 advisers can now use it in their group rotations.';
+        } elseif ($action === 'delete_component') {
+            $id = (int)($_POST['component_id'] ?? 0);
+            $used = $pdo->prepare('SELECT 1 FROM tle_group_rotations WHERE component_id = ? LIMIT 1');
+            $used->execute([$id]);
+            if ($used->fetchColumn()) {
+                throw new RuntimeException('That component is already used in group rotations, so it is kept.');
+            }
+            $pdo->prepare('DELETE FROM tle_components WHERE component_id = ?')->execute([$id]);
+            $message = 'TLE component removed.';
         } elseif ($action === 'restore') {
             $pdo->prepare("UPDATE subjects SET subject_status = 'Active' WHERE subject_id = ?")->execute([(int)($_POST['subject_id'] ?? 0)]);
             $message = 'Subject restored.';
@@ -175,6 +196,11 @@ $q = $pdo->prepare(
 $q->execute([$grade]);
 $subjects = $q->fetchAll(PDO::FETCH_ASSOC);
 $isShs = in_array($grade, SHS_GRADES, true);
+$isTleGrade = in_array($grade, ['Grade 7', 'Grade 8'], true);
+$components = $isTleGrade ? $pdo->query(
+    'SELECT c.component_id, c.component_name, (SELECT COUNT(*) FROM tle_group_rotations r WHERE r.component_id = c.component_id) AS used
+     FROM tle_components c ORDER BY c.component_name'
+)->fetchAll(PDO::FETCH_ASSOC) : [];
 
 require 'includes/header.php';
 ?>
@@ -282,5 +308,42 @@ require 'includes/header.php';
         </p>
     <?php endif; ?>
 </div>
+
+<?php if ($isTleGrade): ?>
+    <div class="card p-3 mt-3" style="max-width: 640px;">
+        <h5 class="mb-1">TLE Components (Grades 7–8)</h5>
+        <p class="small text-muted">The TLE areas groups rotate through each term. Advisers assign them to their groups in TLE Groups.</p>
+        <table class="table table-sm align-middle">
+            <tbody>
+                <?php foreach ($components as $c): ?>
+                    <tr>
+                        <td><?= e($c['component_name']) ?></td>
+                        <td class="text-end">
+                            <?php if ((int)$c['used']): ?>
+                                <span class="small text-muted">Used in <?= (int)$c['used'] ?> rotation(s)</span>
+                            <?php else: ?>
+                                <form method="post" onsubmit="return confirm('Remove this TLE component?');">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                    <input type="hidden" name="action" value="delete_component">
+                                    <input type="hidden" name="grade_level" value="<?= e($grade) ?>">
+                                    <input type="hidden" name="component_id" value="<?= (int)$c['component_id'] ?>">
+                                    <button class="btn btn-sm btn-outline-danger">Remove</button>
+                                </form>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                <?php if (!$components): ?><tr><td class="text-muted">No TLE components yet.</td></tr><?php endif; ?>
+            </tbody>
+        </table>
+        <form method="post" class="d-flex gap-2">
+            <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+            <input type="hidden" name="action" value="add_component">
+            <input type="hidden" name="grade_level" value="<?= e($grade) ?>">
+            <input class="form-control" name="component_name" maxlength="120" required placeholder="e.g. Cookery" aria-label="New TLE component">
+            <button class="btn btn-primary">Add Component</button>
+        </form>
+    </div>
+<?php endif; ?>
 
 <?php require 'includes/footer.php'; ?>

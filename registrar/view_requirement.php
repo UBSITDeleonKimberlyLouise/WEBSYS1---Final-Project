@@ -6,7 +6,7 @@ session_start();
 require_once 'dbconn.php';
 require_once 'includes/functions.php';
 
-requireRole(['School Registrar', 'System Administrator']);
+requireRole(['School Registrar']);
 
 $id = (int) ($_GET['id'] ?? 0);
 

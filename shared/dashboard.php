@@ -9,6 +9,7 @@ require_once 'includes/functions.php';
 require_once 'includes/enrollment_helpers.php';
 require_once 'includes/student_context.php';
 require_once 'classes/StudentFiles.php';
+require_once 'includes/notify.php';
 
 requireLogin();
 
@@ -19,7 +20,6 @@ $name = $_SESSION['username'];
 
 $subtitle    = 'Here is a quick view of your school portal.';
 $stats       = [];
-$actions     = [];
 $recentTitle = 'Quick guide';
 $recentRows  = [];
 $attention   = [];
@@ -40,12 +40,17 @@ if ($role === 'Student') {
         ['Requirements', $outstanding ? count($outstanding) . ' to submit' : 'Complete', $outstanding ? implode(', ', $outstanding) : 'All required documents verified', '../students/student_requirements.php'],
     ];
 
+    $scholarship = scholarshipStatus($pdo, $student['student_lrn']);
+    if ($scholarship['beneficiary']) {
+        $stats[] = ['4Ps Scholarship', 'Approved', 'Renewal: ' . $scholarship['renewal'] . '. ' . $scholarship['note'], ''];
+    }
+
     $guidanceStatus = $enrollment['guidance_assessment_status'] ?? 'Not Required';
     if ($guidanceStatus !== 'Not Required') {
         $stats[] = [
             'Guidance Interview',
             $guidanceStatus === 'Passed' ? 'Completed' : 'Pending',
-            $guidanceStatus === 'Passed' ? 'No action needed' : 'Visit the Guidance Office',
+            $guidanceStatus === 'Passed' ? 'No action needed' : (guidanceDecidesEnrollment($enrollment['enrollment_category'] ?? null) ? 'Needed for official enrollment. Visit the Guidance Office' : 'Visit the Guidance Office'),
             '',
         ];
     }
@@ -96,7 +101,7 @@ if ($role === 'Student') {
 
     $stats = [
         ['Officially Enrolled',    (int)($counts['official'] ?? 0),  'Current school year',                 '../registrar/student_records.php'],
-        ['Temporarily Enrolled',   (int)($counts['temporary'] ?? 0), 'Monitoring: incomplete requirements', '../registrar/registrar_requirements.php'],
+        ['Temporarily Enrolled',   (int)($counts['temporary'] ?? 0), 'Awaiting documents or guidance interview', '../registrar/registrar_requirements.php'],
         ['Pending Enrollment',     (int)($counts['pending'] ?? 0),   'Awaiting requirements or approval',   '../shared/modules.php?module=enrollments'],
         ['Applications to Review', (int)$applications['total'],      'Online registrations',                '../registrar/registration_review.php'],
     ];
@@ -135,16 +140,6 @@ if ($role === 'Student') {
         ],
     ];
 
-    $actions = [
-        ['Review Parent Registrations', '../registrar/registration_review.php',     'Review incoming applications'],
-        ['Process Enrollment',          '../shared/modules.php?module=enrollments', 'Manage enrollment and sections'],
-        ['Requirements & Accounts',     '../registrar/registrar_requirements.php',  'Verify requirements and confirm enrollment'],
-        ['Re-enrollment',               '../shared/reenroll.php',                   'Process returning students'],
-        ['Student Records',             '../registrar/student_records.php',         'Browse grade and section'],
-        ['Student Search',              '../registrar/student_masterlist.php',      'Search by LRN or name and view history'],
-        ['Teacher Assignments',         '../admin/teacher_assignments.php',         'Manage advisers'],
-        ['School Reports',              '../admin/principal_reports.php',           'Generate school reports'],
-    ];
 
     $recentTitle = 'Recent Enrollment Records';
     $recentRows  = $system->getAll(
@@ -181,50 +176,50 @@ if ($role === 'Student') {
         [$yearId]
     );
 
-    $applications = $system->getOne(
-        "SELECT COUNT(*) total
-         FROM student_registration_applications
-         WHERE application_status = 'For Verification'"
+    $sectionCounts = $system->getOne(
+        'SELECT COUNT(*) AS total, SUM(adviser_teacher_id IS NULL) AS unassigned
+         FROM class_sections WHERE school_year_id = ?',
+        [$yearId]
     );
 
     $stats = [
-        ['Officially Enrolled',     (int)($counts['official'] ?? 0),  'Current school year',                 '../registrar/student_records.php'],
-        ['Temporarily Enrolled',    (int)($counts['temporary'] ?? 0), 'Monitoring: incomplete requirements', '../registrar/registrar_requirements.php'],
-        ['Pending Enrollment',      (int)($counts['pending'] ?? 0),   'Awaiting requirements or approval',   '../shared/modules.php?module=enrollments'],
-        ['Registrations to Review', (int)$applications['total'],      'Online registrations',                '../registrar/registration_review.php'],
+        ['Officially Enrolled',  (int)($counts['official'] ?? 0),       'Current school year',                 '../registrar/student_records.php'],
+        ['Temporarily Enrolled', (int)($counts['temporary'] ?? 0),      'Awaiting documents or guidance interview', '../registrar/student_records.php'],
+        ['Pending Enrollment',   (int)($counts['pending'] ?? 0),        'Handled by the Registrar',            ''],
+        ['Sections',             (int)($sectionCounts['total'] ?? 0),   'Current school year',                 '../admin/teacher_assignments.php'],
     ];
 
     $attention = [
         [
-            'Needs Grade Level',
-            count(prospectiveEnrollees($pdo, $yearId)),
-            'Registered learners with no grade level yet',
-            '../shared/modules.php?module=enrollments#prospective',
+            'Sections Without Adviser',
+            (int)($sectionCounts['unassigned'] ?? 0),
+            'Assign advisers in Sections & Teachers',
+            '../admin/teacher_assignments.php',
         ],
         [
-            'Waiting for a Section',
-            count(awaitingSectioning($pdo, $yearId)),
-            'Advisers add these learners to their sections',
-            '../shared/modules.php?module=enrollments#sectioning',
-        ],
-        [
-            'Documents to Verify',
-            (int)$system->getOne("SELECT COUNT(*) total FROM student_files WHERE verification_status = 'Pending'")['total'],
-            'New uploads and re-uploads',
-            '../registrar/registrar_requirements.php',
-        ],
-        [
-            'Guidance Interviews Pending',
+            'Teachers Without Subjects',
             (int)$system->getOne(
                 "SELECT COUNT(*) total
-                 FROM enrollments
-                 WHERE school_year_id = ?
-                   AND guidance_assessment_status = 'Pending'
-                   AND enrollment_status NOT IN ('Rejected', 'Withdrawn')",
-                [$yearId]
+                 FROM teachers t
+                 JOIN users u ON u.user_id = t.user_id
+                 WHERE u.account_status = 'Active'
+                   AND NOT EXISTS (SELECT 1 FROM teacher_subjects ts WHERE ts.teacher_id = t.teacher_id)"
             )['total'],
-            'New students and transferees',
-            '../shared/modules.php?module=enrollments',
+            'Tag the subjects each teacher handles',
+            '../admin/teacher_assignments.php?tab=subjects',
+        ],
+        [
+            'Missing Emergency Contact',
+            (int)$system->getOne(
+                "SELECT COUNT(*) total
+                 FROM users u
+                 LEFT JOIN staff_profiles sp ON sp.user_id = u.user_id
+                 WHERE u.role NOT IN ('System Administrator', 'Student')
+                   AND u.account_status = 'Active'
+                   AND (sp.emergency_contact_number IS NULL OR sp.emergency_contact_number = '')"
+            )['total'],
+            'Employee records to complete',
+            '../admin/employee_records.php',
         ],
         [
             'Password Reset Requests',
@@ -251,7 +246,7 @@ if ($role === 'Student') {
     $setupSteps = [
         ['Set the current school year',          (bool)$year,          '../admin/school_years.php'],
         ['Create staff accounts',                $staffAccounts > 0,   '../admin/manage_accounts.php'],
-        ['Create sections for the school year',  $sectionCount > 0,    '../shared/modules.php?module=enrollments'],
+        ['Create sections for the school year',  $sectionCount > 0,    '../admin/teacher_assignments.php'],
         ['Assign advisers to sections',          $advisedSections > 0, '../admin/teacher_assignments.php'],
     ];
 
@@ -259,16 +254,6 @@ if ($role === 'Student') {
         $setupSteps = [];
     }
 
-    $actions = [
-        ['Manage Accounts',     '../admin/manage_accounts.php',               'Create and manage employee and student accounts'],
-        ['School Years',        '../admin/school_years.php',                  'Manage academic years'],
-        ['Student Records',     '../registrar/student_records.php',           'Browse records by grade and section'],
-        ['Student Search',      '../registrar/student_masterlist.php',        'Search by name or LRN'],
-        ['Teacher Assignments', '../admin/teacher_assignments.php',           'Assign advisers'],
-        ['Enrollment',          '../shared/modules.php?module=enrollments',   'Manage enrollment and sections'],
-        ['Announcements',       '../shared/modules.php?module=announcements', 'Manage announcements'],
-        ['School Reports',      '../admin/principal_reports.php',             'SF1, SF2, SF4 and SF5'],
-    ];
 
     $recentTitle = 'Account Summary';
     $recentRows  = $system->getAll('SELECT role, COUNT(*) total FROM users GROUP BY role ORDER BY role');
@@ -303,7 +288,7 @@ if ($role === 'Student') {
 
     $stats = [
         ['Officially Enrolled',  (int)($counts['official'] ?? 0),  'Current school year',                 '../registrar/student_records.php'],
-        ['Temporarily Enrolled', (int)($counts['temporary'] ?? 0), 'Monitoring: incomplete requirements', '../registrar/student_records.php'],
+        ['Temporarily Enrolled', (int)($counts['temporary'] ?? 0), 'Awaiting documents or guidance interview', '../registrar/student_records.php'],
         ['Pending Enrollment',   (int)($counts['pending'] ?? 0),   'Awaiting requirements or approval',   '../shared/modules.php?module=enrollments'],
         ['Sections',             (int)($sectionCounts['total'] ?? 0), 'Current school year',               '../admin/teacher_assignments.php'],
     ];
@@ -471,16 +456,6 @@ if ($role === 'Student') {
         ];
     }
 
-    $actions = [
-        ['Enroll Students',    '../shared/modules.php?module=enrollments',   'Add waiting learners to your section'],
-        ['Daily Attendance',   '../advisers/adviser_attendance.php',         'Record overall attendance'],
-        ['SF 2 Monthly Report', '../admin/principal_reports.php?form=SF2',   'Print the monthly attendance report'],
-        ['Past Records',       '../advisers/adviser_past_records.php',       'View academic history'],
-        ['My Profile',         '../shared/staff_profile.php',            'View your staff information'],
-        ['My Advisory Class',  '../advisers/advisory_class.php',             'Students, consolidated grades and general averages'],
-        ['My Advisory Setup',  '../advisers/adviser_subjects.php',           'Manage subjects, subject teachers, and schedules'],
-        ['Notifications',      'notifications.php',                          'View school announcements and updates'],
-    ];
 
     $recentTitle = '';
     $recentRows  = [];
@@ -527,14 +502,6 @@ if ($role === 'Student') {
         ['Students in Classes', $studentsInClasses, 'Based on your assigned classes'],
     ];
 
-    $actions = [
-        ['Past Records',                '../teachers/teacher_past_records.php', 'View previous teaching records'],
-        ['My Profile',                  '../shared/staff_profile.php',      'View your staff information'],
-        ['My Classes & Grade Encoding', '../teachers/teacher_grade_entry.php',  'Choose your assigned grade, section, subject, and grading period'],
-        ['My Schedule',                 '../teachers/teacher_schedule.php',     'View your subject schedule'],
-        ['Announcements',               'modules.php?module=announcements',     'Read school announcements'],
-        ['Notifications',               'notifications.php',                    'View updates and requests'],
-    ];
 
     $recentTitle = 'My Assigned Subjects';
     $recentRows  = $system->getAll(
@@ -557,20 +524,29 @@ if ($role === 'Student') {
         ['Current Assessments', $assessments, 'Recorded evaluations'],
     ];
 
-    $actions = [
-        ['Guidance Interviews', '../guidance/guidance.php', 'Review students and record assessments'],
-    ];
 
     $recentRows = [];
     $subtitle   = 'Review interview results.';
 } elseif ($role === 'Clinic Personnel') {
     $stats   = [];
-    $actions = [
-        ['Student Masterlist', '../clinic/clinic_students.php', 'Search students and emergency contacts'],
-    ];
 
     $recentRows = [];
     $subtitle   = 'Review student emergency contacts.';
+}
+
+$fourPsTally = null;
+if (in_array($role, ['School Registrar', 'System Administrator', 'School Head', 'Teacher Adviser'], true)) {
+    $tallySql = "SELECT e.grade_level, SUM(s.sex = 'Male') AS male, SUM(s.sex = 'Female') AS female, COUNT(*) AS total
+                 FROM enrollments e
+                 JOIN students s ON s.student_lrn = e.student_lrn
+                 JOIN school_years sy ON sy.school_year_id = e.school_year_id AND sy.year_status = 'Current'
+                 WHERE s.is_4ps_beneficiary = 1 AND e.enrollment_status IN ('Temporarily Enrolled', 'Officially Enrolled')";
+    $tallyParams = [];
+    if ($role === 'Teacher Adviser') {
+        $tallySql .= ' AND e.section_id IN (SELECT cs.section_id FROM class_sections cs JOIN teachers t ON t.teacher_id = cs.adviser_teacher_id WHERE t.user_id = ?)';
+        $tallyParams[] = $_SESSION['user_id'];
+    }
+    $fourPsTally = $system->getAll($tallySql . ' GROUP BY e.grade_level ORDER BY e.grade_level + 0', $tallyParams);
 }
 
 require 'includes/header.php';
@@ -627,6 +603,42 @@ require 'includes/header.php';
     <?php endforeach; ?>
 </div>
 
+<?php if ($fourPsTally !== null): ?>
+    <div class="card p-3 mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+            <h5 class="mb-0">4Ps Beneficiaries <small class="text-muted fw-normal">· <?= $role === 'Teacher Adviser' ? 'your advisory class' : 'enrolled this school year' ?></small></h5>
+            <?php if (in_array($role, ['System Administrator', 'School Head'], true)): ?>
+                <a class="small text-decoration-none" href="../admin/principal_reports.php?form=SCHOLAR&amp;generate=1">Open beneficiary list</a>
+            <?php endif; ?>
+        </div>
+        <?php if (!$fourPsTally): ?>
+            <p class="text-muted mb-0">No enrolled 4Ps beneficiaries yet.</p>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead class="table-light"><tr><th>Grade</th><th class="text-center">Male</th><th class="text-center">Female</th><th class="text-center">Total</th></tr></thead>
+                    <tbody>
+                        <?php foreach ($fourPsTally as $t): ?>
+                            <tr>
+                                <td><?= e($t['grade_level']) ?></td>
+                                <td class="text-center"><?= (int)$t['male'] ?></td>
+                                <td class="text-center"><?= (int)$t['female'] ?></td>
+                                <td class="text-center"><?= (int)$t['total'] ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <tr class="fw-bold table-light">
+                            <td>Total</td>
+                            <td class="text-center"><?= array_sum(array_column($fourPsTally, 'male')) ?></td>
+                            <td class="text-center"><?= array_sum(array_column($fourPsTally, 'female')) ?></td>
+                            <td class="text-center"><?= array_sum(array_column($fourPsTally, 'total')) ?></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </div>
+<?php endif; ?>
+
 <?php if ($attention): ?>
     <h5 class="mb-3">Needs Attention</h5>
     <div class="row g-3 mb-4">
@@ -650,30 +662,21 @@ require 'includes/header.php';
 
 <?php if (in_array($role, ['School Registrar', 'System Administrator', 'School Head'], true)): ?>
     <p class="small text-muted mb-4">
-        Temporarily Enrolled is a school monitoring classification for learners with incomplete requirements.
+        Temporarily Enrolled is a school monitoring classification: incoming learners stay temporary until their guidance interview is completed; other learners until their required documents are accepted.
         Official enrollment classification follows DepEd policy.
     </p>
 <?php endif; ?>
 
-<?php if ($role === 'System Administrator'): ?>
-    <h5 class="mb-3">Quick Actions</h5>
-    <div class="row g-3 mb-4">
-        <?php foreach ($actions as $action): ?>
-            <div class="col-md-4">
-                <a class="card p-3 h-100 text-decoration-none" href="<?= e($action[1]) ?>">
-                    <strong><?= e($action[0]) ?></strong>
-                    <small class="text-muted"><?= e($action[2]) ?></small>
-                </a>
-            </div>
-        <?php endforeach; ?>
-    </div>
-<?php endif; ?>
-
 <?php if ($role === 'Student' && ($enrollment['enrollment_status'] ?? '') === 'Temporarily Enrolled'): ?>
     <div class="alert alert-warning mb-4">
-        <strong>Temporarily Enrolled</strong> is a school monitoring status for learners with incomplete
-        requirements. Your official enrollment classification follows DepEd policy.
-        <a href="../students/student_requirements.php">Submit your remaining requirements</a>.
+        <?php if (guidanceDecidesEnrollment($enrollment['enrollment_category'] ?? null)): ?>
+            <strong>Temporarily Enrolled</strong> until you complete your guidance interview. Please visit the Guidance Office;
+            you become officially enrolled once the interview is recorded.
+        <?php else: ?>
+            <strong>Temporarily Enrolled</strong> is a school monitoring status for learners with incomplete
+            requirements. Your official enrollment classification follows DepEd policy.
+            <a href="../students/student_requirements.php">Submit your remaining requirements</a>.
+        <?php endif; ?>
     </div>
 <?php endif; ?>
 

@@ -8,7 +8,6 @@ require_once 'includes/functions.php';
 
 requireRole(['System Administrator', 'School Registrar', 'School Head']);
 
-const MAX_RESULTS = 30;
 const HIDDEN_FIELDS = ['user_id', 'created_at', 'updated_at'];
 const YES_NO_FIELDS = ['is_ip_member', 'is_4ps_beneficiary', 'permanent_same_as_current'];
 
@@ -22,32 +21,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$student = null;
-$results = [];
-
-if ($selected !== '') {
-    $q = $pdo->prepare('SELECT * FROM students WHERE student_lrn = ?');
-    $q->execute([$selected]);
-    $student = $q->fetch(PDO::FETCH_ASSOC) ?: null;
-} elseif ($search !== '') {
-    $term = '%' . $search . '%';
-    $q = $pdo->prepare(
-        "SELECT s.student_lrn, s.first_name, s.last_name, s.middle_name, s.student_status,
-                (SELECT CONCAT(e.grade_level, ' · ', COALESCE(cs.section_name, 'No section'), ' · ', sy.school_year_name)
-                 FROM enrollments e
-                 JOIN school_years sy ON sy.school_year_id = e.school_year_id
-                 LEFT JOIN class_sections cs ON cs.section_id = e.section_id
-                 WHERE e.student_lrn = s.student_lrn
-                 ORDER BY e.school_year_id DESC, e.enrollment_id DESC LIMIT 1) AS latest
-         FROM students s
-         WHERE s.student_lrn LIKE ? OR s.first_name LIKE ? OR s.last_name LIKE ?
-            OR CONCAT(s.last_name, ' ', s.first_name) LIKE ? OR CONCAT(s.first_name, ' ', s.last_name) LIKE ?
-         ORDER BY CASE WHEN s.student_lrn = ? THEN 0 ELSE 1 END, s.last_name, s.first_name
-         LIMIT " . MAX_RESULTS
-    );
-    $q->execute([$term, $term, $term, $term, $term, $search]);
-    $results = $q->fetchAll(PDO::FETCH_ASSOC);
+if ($selected === '') {
+    header('Location: student_records.php' . ($search !== '' ? '?q=' . urlencode($search) : ''), true, 303);
+    exit;
 }
+
+$q = $pdo->prepare('SELECT * FROM students WHERE student_lrn = ?');
+$q->execute([$selected]);
+$student = $q->fetch(PDO::FETCH_ASSOC) ?: null;
 
 $enrollments = [];
 $studentFiles = [];
@@ -101,23 +82,17 @@ function masterValue(string $key, $value): string
 require 'includes/header.php';
 ?>
 
+<?php $backLink = 'student_records.php' . ($search !== '' ? '?q=' . urlencode($search) : ''); ?>
+
 <div class="page-heading">
     <div>
-        <h1>Student Search</h1>
-        <p>Find a learner by name or LRN to see their profile, enrollment history and documents<?= $canEdit ? '' : ' (view only)' ?>.</p>
+        <h1>Student Record</h1>
+        <p>Profile, enrollment history and documents<?= $canEdit ? '' : ' (view only)' ?>.</p>
     </div>
-    <a class="btn btn-outline-secondary" href="student_records.php">Browse by Section</a>
+    <a class="btn btn-outline-secondary" href="<?= e($backLink) ?>"><?= $search !== '' ? 'Back to search results' : 'Back to Student Records' ?></a>
 </div>
 
-<div class="card p-3 mb-3">
-    <form method="get" action="student_masterlist.php" class="d-flex gap-2">
-        <input class="form-control" name="q" value="<?= e($search) ?>" maxlength="100"
-               placeholder="Enter learner LRN or name" aria-label="Search learner by LRN or name" required autofocus>
-        <button class="btn btn-primary" type="submit">Search</button>
-    </form>
-</div>
-
-<?php if ($selected !== '' && !$student): ?>
+<?php if (!$student): ?>
     <div class="alert alert-warning">No student record found for that LRN.</div>
 
 <?php elseif ($student): ?>
@@ -128,9 +103,6 @@ require 'includes/header.php';
                 <div class="text-muted">LRN <?= e($student['student_lrn']) ?> · <?= e($student['student_status'] ?? '') ?></div>
             </div>
             <div class="d-flex gap-2 align-items-start">
-                <?php if ($search !== ''): ?>
-                    <a class="btn btn-sm btn-outline-secondary" href="?q=<?= urlencode($search) ?>">Back to results</a>
-                <?php endif; ?>
                 <?php if ($canEdit): ?>
                     <a class="btn btn-sm btn-outline-primary" href="../shared/student_management.php?lrn=<?= urlencode($student['student_lrn']) ?>">Edit Student Profile</a>
                 <?php endif; ?>
@@ -213,28 +185,6 @@ require 'includes/header.php';
         <?php endif; ?>
     </div>
 
-<?php elseif ($search === ''): ?>
-    <div class="card p-3 text-muted">Enter a learner's name or LRN to search.</div>
-
-<?php elseif (!$results): ?>
-    <div class="alert alert-info">No matching learners found.</div>
-
-<?php else: ?>
-    <p class="small text-muted">
-        <?= count($results) ?> matching learner<?= count($results) === 1 ? '' : 's' ?><?= count($results) === MAX_RESULTS ? ' (first ' . MAX_RESULTS . ' shown; refine your search)' : '' ?>.
-    </p>
-    <div class="list-group mb-3">
-        <?php foreach ($results as $r): ?>
-            <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
-               href="?<?= e(http_build_query(['q' => $search, 'lrn' => $r['student_lrn']])) ?>">
-                <span>
-                    <strong><?= e($r['last_name'] . ', ' . $r['first_name'] . ' ' . ($r['middle_name'] ?? '')) ?></strong>
-                    <span class="d-block small text-muted"><?= e($r['student_lrn'] . ' · ' . ($r['latest'] ?? 'Not yet enrolled')) ?></span>
-                </span>
-                <span class="badge text-bg-light"><?= e($r['student_status'] ?? '') ?></span>
-            </a>
-        <?php endforeach; ?>
-    </div>
 <?php endif; ?>
 
 <?php require 'includes/footer.php'; ?>

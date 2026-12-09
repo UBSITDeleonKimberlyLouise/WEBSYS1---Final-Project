@@ -17,8 +17,8 @@ $system = new ELTNHS($pdo);
 $module = $_GET['module'] ?? 'enrollments';
 $role = $_SESSION['role'];
 $permissions = [
-    'enrollments' => ['System Administrator', 'School Registrar', 'School Head', 'Teacher Adviser'],
-    'students' => ['System Administrator', 'School Registrar'],
+    'enrollments' => ['School Registrar', 'School Head', 'Teacher Adviser'],
+    'students' => ['School Registrar'],
     'records' => ['School Registrar', 'Teacher Adviser', 'Subject Teacher'],
     'announcements' => [
         'System Administrator',
@@ -48,7 +48,7 @@ if (!isset($permissions[$module]) || !in_array($role, $permissions[$module], tru
 
 verifyCsrf();
 
-$canManageEnrollment = in_array($role, ['System Administrator', 'School Registrar'], true);
+$canManageEnrollment = $role === 'School Registrar';
 $announcementAudiences = ['All', 'Students', 'Teachers', 'Registrar', 'Subject Teachers', 'Teacher Advisers', 'Office Staff', 'School Head'];
 
 $isAdviserRole = $role === 'Teacher Adviser';
@@ -105,10 +105,12 @@ if ($module === 'enrollments' && ($_GET['print'] ?? '') === 'sectioning') {
     </style>
 </head>
 <body>
-    <div class="no-print mb-3">
-        <button class="btn btn-primary btn-sm" onclick="window.print()">Print</button>
-        <a class="btn btn-outline-secondary btn-sm" href="modules.php?module=enrollments">Back</a>
-    </div>
+    <?php if (($_GET['print_frame'] ?? '') !== '1'): ?>
+        <div class="no-print mb-3">
+            <button class="btn btn-primary btn-sm" onclick="window.print()">Print</button>
+            <a class="btn btn-outline-secondary btn-sm" href="modules.php?module=enrollments">Back</a>
+        </div>
+    <?php endif; ?>
     <div class="text-center mb-3">
         <strong>Eastern La Trinidad National High School</strong><br>
         Learners for Sectioning · School Year <?= e($printYear['school_year_name'] ?? '—') ?><br>
@@ -219,42 +221,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['lookup_student_lrn']
                 array_values($columns)
             );
 
+            if ($columns['is_4ps_beneficiary'] === 1 && $storedStudent && (int)$storedStudent['is_4ps_beneficiary'] === 0) {
+                notifyScholarshipApproved($pdo, $lrn);
+            }
+
             $_SESSION['message'] = 'Student profile saved. Assign the grade level the learner is enrolling in.';
             $_SESSION['next_lrn'] = trim($_POST['student_lrn']);
-        } elseif (
-            $module === 'enrollments' &&
-            in_array($role, ['School Registrar', 'System Administrator'], true) &&
-            in_array($_POST['setup_action'] ?? '', ['section', 'edit_section'], true)
-        ) {
-            $pdo->beginTransaction();
-            $currentYear = $system->getOne("SELECT school_year_id FROM school_years WHERE year_status = 'Current' LIMIT 1 FOR UPDATE");
-            if (!$currentYear) throw new Exception('No Current school year.');
-            $yearId = (int)$currentYear['school_year_id'];
-            $id = ($_POST['setup_action'] === 'edit_section') ? (int)($_POST['edit_section_id'] ?? 0) : 0;
-            $old = $id ? $system->getOne('SELECT * FROM class_sections WHERE section_id=? AND school_year_id=? FOR UPDATE', [$id,$yearId]) : null;
-            if ($_POST['setup_action'] === 'edit_section' && !$old) throw new Exception('Current section not found.');
-            $grade = $old ? $old['grade_level'] : ($_POST['section_grade'] ?? '');
-            $name = trim($_POST['section_name'] ?? '');
-            $capacity = filter_var($_POST['section_capacity'] ?? '', FILTER_VALIDATE_INT);
-            if (!in_array($grade, ['Grade 7','Grade 8','Grade 9','Grade 10','Grade 11','Grade 12'], true) || $name === '' || mb_strlen($name)>50 || $capacity === false || $capacity<1 || $capacity>65535) throw new Exception('Invalid section name, grade or capacity.');
-            $shsTrack = $old ? $old['shs_track'] : (in_array($grade,['Grade 11','Grade 12'],true) ? ($_POST['section_shs_track'] ?? '') : null);
-            if ($shsTrack !== null && !in_array($shsTrack,['Academic','TechPro'],true)) throw new Exception('Choose a valid SHS track.');
-            if ($system->getOne('SELECT section_id FROM class_sections WHERE school_year_id=? AND grade_level=? AND section_name=? AND section_id<>?',[$yearId,$grade,$name,$id])) throw new Exception('Section name already exists for this grade and school year.');
-            $adviser = (int)($_POST['adviser_teacher_id'] ?? 0) ?: null;
-            if ($adviser) {
-                if (!$system->getOne("SELECT t.teacher_id FROM teachers t JOIN users u ON u.user_id=t.user_id WHERE t.teacher_id=? AND t.employment_status='Active' AND u.account_status='Active' AND u.role = 'Teacher Adviser'",[$adviser])) throw new Exception('Only accounts with the Teacher Adviser role can advise a section.');
-                if ($system->getOne('SELECT section_id FROM class_sections WHERE school_year_id=? AND adviser_teacher_id=? AND section_id<>?',[$yearId,$adviser,$id])) throw new Exception('This adviser already has a section this school year.');
-            }
-            if ($old) {
-                $occupied = (int)$system->getOne("SELECT COUNT(*) AS total FROM enrollments WHERE section_id=? AND enrollment_status IN ('Officially Enrolled','Pending','Temporarily Enrolled')",[$id])['total'];
-                if ($capacity<$occupied) throw new Exception('Capacity cannot be lower than occupied slots.');
-                $status = ($_POST['section_status'] ?? '') === 'Closed' ? 'Closed' : ($occupied >= $capacity ? 'Full' : 'Open');
-                $system->save('UPDATE class_sections SET section_name=?, capacity=?, adviser_teacher_id=?, section_status=? WHERE section_id=?',[$name,$capacity,$adviser,$status,$id]);
-            } else {
-                $system->save('INSERT INTO class_sections (school_year_id,grade_level,shs_track,section_name,capacity,adviser_teacher_id) VALUES (?,?,?,?,?,?)',[$yearId,$grade,$shsTrack,$name,$capacity,$adviser]);
-            }
-            $pdo->commit();
-            $_SESSION['message'] = $old ? 'Section updated.' : 'Section created.';
         } elseif (
             $module === 'enrollments' &&
             $isAdviserRole &&
@@ -298,7 +270,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['lookup_student_lrn']
 
                 $pdo->prepare("UPDATE enrollments SET section_id = ?, enrollment_status = 'Temporarily Enrolled', processed_by = ? WHERE enrollment_id = ?")
                     ->execute([$mySection['section_id'], $_SESSION['user_id'], $enrollmentId]);
-                $accountNotice = StudentAccount::forEnrollment($pdo, $enrollmentId, (int)$_SESSION['user_id']);
+                $accountCreated = StudentAccount::forEnrollment($pdo, $enrollmentId, (int)$_SESSION['user_id']) !== null;
+                sendEnrollmentNotices($pdo, $enrollmentId);
 
                 $seats = sectionSeatsTaken($pdo, (int)$mySection['section_id']);
                 if ($seats >= (int)$mySection['capacity'] && $mySection['section_status'] === 'Open') {
@@ -307,7 +280,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['lookup_student_lrn']
 
                 $pdo->commit();
                 $_SESSION['message'] = $learner['last_name'] . ', ' . $learner['first_name'] . ' was added to ' . $mySection['section_name']
-                    . ' as Temporarily Enrolled.' . ($accountNotice !== '' ? ' A student login was created; the learner gets the password from the Registrar.' : '');
+                    . ' as Temporarily Enrolled.' . ($accountCreated ? ' A student login was created; the Registrar gives the learner a temporary password in Requirements & Accounts.' : '');
             } else {
                 $learner = $system->getOne(
                     'SELECT e.*, s.last_name, s.first_name FROM enrollments e JOIN students s ON s.student_lrn = e.student_lrn
@@ -476,14 +449,6 @@ $teachers = $system->getAll("
     ORDER BY t.last_name
 ");
 
-$advisers = $system->getAll("
-    SELECT t.teacher_id, t.first_name, t.last_name
-    FROM teachers t
-    JOIN users u ON u.user_id = t.user_id
-    WHERE t.employment_status = 'Active'
-      AND u.role = 'Teacher Adviser' AND u.account_status = 'Active'
-    ORDER BY t.last_name
-");
 
 if (in_array($role, ['Subject Teacher', 'Teacher Adviser'], true)) {
     $enrollments = $system->getAll(
@@ -807,7 +772,7 @@ $editStudent = ($module === 'students' && $lookupLrn !== '')
                         who do not have a section yet. Once you add a learner, they disappear from the other advisers' lists.
                     </p>
                 </div>
-                <a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener"
+                <a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener" data-print-preview
                    href="modules.php?module=enrollments&amp;print=sectioning">Print list</a>
             </div>
 
@@ -1015,7 +980,7 @@ $editStudent = ($module === 'students' && $lookupLrn !== '')
                 <h5 class="mb-1">Step 2 · Waiting for a Section <span class="badge text-bg-warning"><?= count($waitingAll) ?></span></h5>
                 <p class="text-muted small mb-0">Learners with a grade level but no section yet. Advisers of each grade level add them to their sections.</p>
             </div>
-            <a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener" href="modules.php?module=enrollments&amp;print=sectioning">
+            <a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener" data-print-preview href="modules.php?module=enrollments&amp;print=sectioning">
                 Print list for sectioning
             </a>
         </div>
@@ -1085,96 +1050,7 @@ $editStudent = ($module === 'students' && $lookupLrn !== '')
         });
     </script>
 
-    <?php if ($canManageEnrollment): ?>
-    <details class="card p-3 mb-3">
-        <summary class="fw-bold">Manage Grade &amp; Sections</summary>
-
-        <div class="mt-3">
-            <?php if (!$currentSchoolYear): ?>
-                <div class="alert alert-warning">
-                    No Current school year. Please ask the System Administrator to create or activate one.
-                </div>
-            <?php else: ?>
-                <p class="text-muted">
-                    Current School Year:
-                    <strong><?= e($currentSchoolYear['school_year_name']) ?></strong>
-                    (automatically assigned)
-                </p>
-
-                <form method="POST">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
-                    <input type="hidden" name="setup_action" value="section">
-
-                    <div class="row g-2">
-                        <div class="col-md-4">
-                            <label class="form-label">Grade Level</label>
-                            <select class="form-select" name="section_grade" required>
-                                <?php foreach (['Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'] as $grade): ?>
-                                    <option><?= e($grade) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-
-                        <div class="col-md-4">
-                            <label class="form-label">Section Name</label>
-                            <input class="form-control" name="section_name" required>
-                        </div>
-
-                        <div class="col-md-4">
-                            <label class="form-label">Capacity</label>
-                            <input class="form-control" type="number" name="section_capacity" min="1" required>
-                        </div>
-
-                        <div class="col-md-4">
-                            <label class="form-label">SHS Track (Grades 11–12)</label>
-                            <select class="form-select" name="section_shs_track">
-                                <option value="">Not applicable (JHS)</option>
-                                <option value="Academic">Academic</option>
-                                <option value="TechPro">Technical-Professional (TechPro)</option>
-                            </select>
-                        </div>
-
-                        <div class="col-md-4">
-                            <label class="form-label">Adviser (optional)</label>
-                            <select class="form-select" name="adviser_teacher_id">
-                                <option value="">Not assigned</option>
-                                <?php foreach ($advisers as $teacher): ?>
-                                    <option value="<?= e($teacher['teacher_id']) ?>">
-                                        <?= e($teacher['last_name'] . ', ' . $teacher['first_name']) ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                    </div>
-
-                    <button class="btn btn-primary mt-3">Create Section</button>
-                </form>
-                <hr><h6>Current sections</h6>
-<?php foreach (array_unique(array_column($sections, 'grade_level')) as $groupGrade): ?>
-<details class="border rounded p-3 mb-2"><summary class="fw-bold"><?= e($groupGrade) ?></summary>
-                <?php foreach ($sections as $sec): if ((int)$sec['school_year_id'] !== (int)$currentSchoolYear['school_year_id'] || $sec['grade_level'] !== $groupGrade) continue; ?>
-                <details class="border rounded p-2 mb-2">
-                    <summary><?= e($sec['grade_level'].' / '.$sec['section_name']) ?> — <?= e($sec['occupied'].'/'.$sec['capacity']) ?> — <?= e($sec['section_status']==='Closed'?'Closed':($sec['occupied'] >= $sec['capacity']?'Full':'Open')) ?></summary>
-                    <form method="POST" class="row g-2 mt-2">
-                        <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
-                        <input type="hidden" name="setup_action" value="edit_section">
-                        <input type="hidden" name="edit_section_id" value="<?= e($sec['section_id']) ?>">
-                        <div class="col-md-3"><label>Section name</label><input class="form-control" name="section_name" maxlength="50" required value="<?= e($sec['section_name']) ?>"></div>
-                        <div class="col-md-2"><label>Capacity</label><input class="form-control" type="number" name="section_capacity" min="1" max="65535" required value="<?= e($sec['capacity']) ?>"></div>
-                        <div class="col-md-3"><label>Adviser</label><select class="form-select" name="adviser_teacher_id"><option value="">Not assigned</option><?php foreach ($advisers as $t): ?><option value="<?= e($t['teacher_id']) ?>" <?= $t['teacher_id']==$sec['adviser_teacher_id']?'selected':'' ?>><?= e($t['last_name'].', '.$t['first_name']) ?></option><?php endforeach; ?></select></div>
-                        <div class="col-md-2"><label>Status</label><select class="form-select" name="section_status"><option value="Open" <?= $sec['section_status']!=='Closed'?'selected':'' ?>>Open</option><option value="Closed" <?= $sec['section_status']==='Closed'?'selected':'' ?>>Closed</option></select></div>
-                        <div class="col-md-2 align-self-end"><button class="btn btn-primary">Save</button></div>
-                    </form>
-                </details>
-                <?php endforeach; ?>
-</details>
-<?php endforeach; ?>
-
-            <?php endif; ?>
-        </div>
-    </details>
-
-    <?php endif; ?>
+    <p class="small text-muted">Sections and advisers are set up by the System Administrator in Sections &amp; Teachers.</p>
 
     <?php
     $enrollmentGroups = [];
@@ -1184,13 +1060,6 @@ $editStudent = ($module === 'students' && $lookupLrn !== '')
     }
     ?>
 
-    <?php if ($role === 'System Administrator'): ?>
-        <div class="mb-3">
-            <a class="btn btn-outline-primary" href="../registrar/registrar_requirements.php">
-                Open Enrollment Verification
-            </a>
-        </div>
-    <?php endif; ?>
 
     <div class="card p-3">
         <h5>Enrollment Records</h5>

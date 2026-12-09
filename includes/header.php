@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/flash.php';
+require_once __DIR__ . '/print_view.php';
 
 $role = $_SESSION['role'] ?? '';
 
@@ -22,12 +23,12 @@ $menus = [
         ['Requirements & Accounts',     '../registrar/registrar_requirements.php',    'Requirements'],
         ['Re-enrollment',               '../shared/reenroll.php',                     'Enrollment'],
         ['Student Records',             '../registrar/student_records.php',           'Records'],
-        ['Student Search',              '../registrar/student_masterlist.php',        'Students'],
-        ['Teacher Assignments',         '../admin/teacher_assignments.php',           'Setup'],
+        ['Past Records',                '../shared/past_records.php',                 'History'],
+        ['Subjects',                    '../admin/subjects.php',                      'Setup'],
         ['Password Reset Requests',     '../auth/password_resets.php',                'Reset'],
-        ['Grading Management',          '../shared/grade_corrections.php',            'Grades'],
         ['Announcements',               '../shared/modules.php?module=announcements', 'Announcements'],
-        ['School Reports',              '../admin/principal_reports.php',             'Reports'],
+        ['Enrollment Reports',          '../registrar/enrollment_reports.php',        'Reports'],
+        ['My Profile',                  '../shared/staff_profile.php',                'Profile'],
     ],
 
     'Teacher Adviser' => [
@@ -67,15 +68,15 @@ $menus = [
     ],
 
     'School Head' => [
-        ['Dashboard',           '../shared/dashboard.php',                    'Home'],
-        ['Student Records',     '../registrar/student_records.php',           'Records'],
-        ['Student Search',      '../registrar/student_masterlist.php',        'Students'],
-        ['Enrollment Monitoring', '../shared/modules.php?module=enrollments', 'Enrollment'],
-        ['Teacher Assignments', '../admin/teacher_assignments.php',           'Setup'],
-        ['Grading Management',  '../shared/grade_corrections.php',            'Grades'],
-        ['School Reports',      '../admin/principal_reports.php',             'Reports'],
-        ['Past Records',        '../shared/past_records.php',                 'History'],
-        ['Announcements',       '../shared/modules.php?module=announcements', 'Announcements'],
+        ['Dashboard',             '../shared/dashboard.php',                    'Home'],
+        ['Student Records',       '../registrar/student_records.php',           'Records'],
+        ['Past Records',          '../shared/past_records.php',                 'History'],
+        ['Enrollment Monitoring', '../shared/modules.php?module=enrollments',   'Enrollment'],
+        ['Sections & Teachers',   '../admin/teacher_assignments.php',           'Setup'],
+        ['Employee Records',      '../admin/employee_records.php',              'Staff'],
+        ['School Reports',        '../admin/principal_reports.php',             'Reports'],
+        ['Announcements',         '../shared/modules.php?module=announcements', 'Announcements'],
+        ['My Profile',            '../shared/staff_profile.php',                'Profile'],
     ],
 
     'Administrative Officer' => [
@@ -89,48 +90,49 @@ $menus = [
     ],
 
     'System Administrator' => [
-        ['Dashboard',                   '../shared/dashboard.php',                    'Home'],
-        ['Manage Accounts',             '../admin/manage_accounts.php',               'Accounts'],
-        ['School Year Management',      '../admin/school_years.php',                  'Years'],
-        ['Teacher Assignments',         '../admin/teacher_assignments.php',           'Setup'],
-        ['Review Parent Registrations', '../registrar/registration_review.php',       'Review'],
-        ['Enrollment & Sections',       '../shared/modules.php?module=enrollments',   'Enrollment'],
-        ['Requirements & Accounts',     '../registrar/registrar_requirements.php',    'Requirements'],
-        ['Student Records',             '../registrar/student_records.php',           'Records'],
-        ['Student Search',              '../registrar/student_masterlist.php',        'Students'],
-        ['Password Reset Requests',     '../auth/password_resets.php',                'Reset'],
-        ['Grading Management',          '../shared/grade_corrections.php',            'Grades'],
-        ['Announcements',               '../shared/modules.php?module=announcements', 'Announcements'],
-        ['School Reports',              '../admin/principal_reports.php',             'Reports'],
+        ['Dashboard',              '../shared/dashboard.php',                    'Home'],
+        ['Manage Accounts',        '../admin/manage_accounts.php',               'Accounts'],
+        ['Employee Records',       '../admin/employee_records.php',              'Staff'],
+        ['School Year Management', '../admin/school_years.php',                  'Years'],
+        ['Sections & Teachers',    '../admin/teacher_assignments.php',           'Setup'],
+        ['Subjects',               '../admin/subjects.php',                      'Setup'],
+        ['Grading & Class Schedules', '../shared/grade_corrections.php',         'Grades'],
+        ['Student Records',        '../registrar/student_records.php',           'Records'],
+        ['Past Records',           '../shared/past_records.php',                 'History'],
+        ['Announcements',          '../shared/modules.php?module=announcements', 'Announcements'],
+        ['School Reports',         '../admin/principal_reports.php',             'Reports'],
+        ['My Profile',             '../shared/staff_profile.php',                'Profile'],
     ],
 ];
 
-foreach (['School Registrar', 'System Administrator'] as $curriculumRole) {
-    $menus[$curriculumRole][] = ['TLE Rotation (G7–8)', '../registrar/tle_rotation.php', 'Setup'];
-    $menus[$curriculumRole][] = ['Subjects', '../admin/subjects.php', 'Setup'];
-}
-
-foreach (['System Administrator', 'School Head', 'School Registrar', 'Administrative Officer', 'Administrative Assistant'] as $staffRole) {
+foreach (['Administrative Officer', 'Administrative Assistant'] as $staffRole) {
     $menus[$staffRole][] = ['My Profile', '../shared/staff_profile.php', 'Profile'];
 }
 
-foreach (['Student', 'System Administrator'] as $reenrollRole) {
-    $menus[$reenrollRole][] = ['Re-enrollment', '../shared/reenroll.php', 'Enrollment'];
-}
-
-$menus['System Administrator'][] = ['Subject Teachers & Time Slots', '../admin/subject_teachers.php', 'Setup'];
+$menus['Student'][] = ['Re-enrollment', '../shared/reenroll.php', 'Enrollment'];
 
 if ($role === 'Teacher Adviser' && isset($pdo)) {
-    $shsAdvisory = $pdo->prepare(
-        "SELECT 1 FROM class_sections cs
+    $advisoryGrade = $pdo->prepare(
+        "SELECT cs.grade_level FROM class_sections cs
          JOIN teachers t ON t.teacher_id = cs.adviser_teacher_id
          JOIN school_years sy ON sy.school_year_id = cs.school_year_id
-         WHERE t.user_id = ? AND sy.year_status = 'Current' AND cs.grade_level IN ('Grade 11', 'Grade 12') LIMIT 1"
+         WHERE t.user_id = ? AND sy.year_status = 'Current' LIMIT 1"
     );
-    $shsAdvisory->execute([$_SESSION['user_id'] ?? 0]);
-    if ($shsAdvisory->fetchColumn()) {
+    $advisoryGrade->execute([$_SESSION['user_id'] ?? 0]);
+    $advisoryLevel = (string)$advisoryGrade->fetchColumn();
+
+    if (in_array($advisoryLevel, ['Grade 11', 'Grade 12'], true)) {
         array_splice($menus['Teacher Adviser'], 4, 0, [['SHS Electives', '../advisers/adviser_electives.php', 'Electives']]);
+    } elseif (in_array($advisoryLevel, ['Grade 7', 'Grade 8'], true)) {
+        array_splice($menus['Teacher Adviser'], 4, 0, [['TLE Groups', '../registrar/tle_rotation.php', 'TLE']]);
     }
+}
+
+$menuBadges = [];
+if ($role === 'School Registrar' && isset($pdo)) {
+    $menuBadges['../registrar/registration_review.php'] = (int)$pdo->query(
+        "SELECT COUNT(*) FROM student_registration_applications WHERE application_status = 'For Verification'"
+    )->fetchColumn();
 }
 
 $current       = basename($_SERVER['PHP_SELF']);
@@ -170,9 +172,40 @@ if (isset($_SESSION['user_id'])) {
     <title>ELTNHS Student Information System</title>
     <link href="../assets/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="../assets/style.css">
+    <link rel="stylesheet" href="../assets/portal.css">
+    <?php if (isPrintView()): ?>
+    <style>
+        body.print-view { background: #fff; }
+        .print-view .main-content { max-width: 1100px; margin: 0 auto; padding: 24px; }
+        .print-view .main-content .btn,
+        .print-view .main-content .print-action,
+        .print-view .main-content .no-print,
+        .print-view .main-content form,
+        .print-view .main-content .nav-tabs,
+        .print-view .main-content .page-heading p,
+        .print-view .main-content details > summary { display: none !important; }
+        .print-view .main-content .card { border: 0; box-shadow: none; }
+        .print-toolbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 24px; background: #1c478b; color: #fff; font-weight: 600; }
+        @media print { .print-toolbar { display: none !important; } }
+    </style>
+    <?php endif; ?>
 </head>
-<body>
+<body class="<?= isPrintView() ? 'print-view' : '' ?>">
 
+<?php if (isPrintView()): ?>
+<?php if (!isPrintFrame()): ?>
+<div class="print-toolbar">
+    <span>Print preview</span>
+    <div class="d-flex gap-2">
+        <button class="btn btn-primary btn-sm" type="button" onclick="window.print()">Print</button>
+        <button class="btn btn-outline-secondary btn-sm" type="button" onclick="window.close()">Close</button>
+    </div>
+</div>
+<?php endif; ?>
+
+<div class="app-layout">
+    <main class="main-content">
+<?php else: ?>
 <header class="topbar">
     <a class="brand" href="../shared/dashboard.php">
         <img src="../assets/school_logo.png" alt="" class="brand-logo">
@@ -184,9 +217,21 @@ if (isset($_SESSION['user_id'])) {
 
     <div class="topbar-right">
         <?php if (isset($_SESSION['user_id'])): ?>
-            <a class="btn btn-sm btn-outline-primary me-2" href="../shared/notifications.php">
-                Notifications (<?= $ncount ?>)
-            </a>
+            <div class="notify-wrap me-2" data-notify data-url="../shared/notifications.php" data-csrf="<?= e(csrfToken()) ?>">
+                <a class="btn btn-sm btn-outline-primary notify-toggle" href="../shared/notifications.php" aria-haspopup="true" aria-expanded="false">
+                    Notifications <span class="badge rounded-pill <?= $ncount ? 'text-bg-danger' : 'text-bg-light' ?>" data-notify-count><?= $ncount ?></span>
+                </a>
+                <div class="notify-panel" data-notify-panel hidden>
+                    <div class="notify-head">
+                        <strong>Notifications</strong>
+                        <button type="button" class="notify-link" data-notify-mark-all>Mark all read</button>
+                    </div>
+                    <div class="notify-list" data-notify-list>
+                        <div class="notify-empty">Loading…</div>
+                    </div>
+                    <a class="notify-foot" href="../shared/notifications.php">View all notifications and announcements</a>
+                </div>
+            </div>
         <?php endif; ?>
 
         <span class="account-label">
@@ -210,11 +255,17 @@ if (isset($_SESSION['user_id'])) {
                 <a class="side-link <?= $active ? 'active' : '' ?>" href="<?= e($item[1]) ?>">
                     <span class="side-icon"><?= e(substr($item[2], 0, 1)) ?></span>
                     <span><?= e($item[0]) ?></span>
+                    <?php if (!empty($menuBadges[$item[1]])): ?>
+                        <span class="badge rounded-pill text-bg-warning ms-auto"><?= (int)$menuBadges[$item[1]] ?></span>
+                    <?php endif; ?>
                 </a>
             <?php endforeach; ?>
         </nav>
     </aside>
 
     <main class="main-content">
-        <?php renderFlash(); ?>
-        <?php showMessage(); ?>
+<?php endif; ?>
+        <?php if (!isPrintView()): ?>
+            <?php renderFlash(); ?>
+            <?php showMessage(); ?>
+        <?php endif; ?>

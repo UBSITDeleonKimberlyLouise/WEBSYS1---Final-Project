@@ -8,7 +8,7 @@ require_once 'includes/functions.php';
 
 requireRole(['Guidance Counselor']);
 
-const RESULT_LABELS = ['Passed' => 'Completed', 'Failed' => 'For Follow-up', 'Pending' => 'Pending', 'Not Required' => 'Not required'];
+const RESULT_LABELS = ['Passed' => 'Approved', 'Failed' => 'Rejected', 'Pending' => 'Pending', 'Not Required' => 'Not required'];
 
 $search = trim((string)($_GET['q'] ?? ''));
 $students = [];

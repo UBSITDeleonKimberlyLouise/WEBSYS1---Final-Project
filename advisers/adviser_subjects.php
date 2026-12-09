@@ -240,7 +240,7 @@ require 'includes/header.php';
     </div>
 
     <?php if (!$slots): ?>
-        <div class="alert alert-warning">No class time slots are set up yet. Ask the Administrator to add them in Subject Teachers &amp; Time Slots.</div>
+        <div class="alert alert-warning">No class time slots are set up yet. Ask the Administrator to add them in Grading Management → Class Time Slots.</div>
     <?php endif; ?>
 
     <?php if (!$rows): ?>

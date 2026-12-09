@@ -96,7 +96,7 @@ require 'includes/header.php';
         <p>Read-only record for one school year.</p>
     </div>
     <div class="d-flex gap-2">
-        <button type="button" class="btn btn-outline-primary" onclick="window.print()">Print</button>
+        <?php printButton('Print', 'btn btn-outline-primary'); ?>
         <a class="btn btn-outline-secondary" href="student_masterlist.php?lrn=<?= urlencode($record['student_lrn']) ?>">Back to Student Record</a>
     </div>
 </div>

@@ -2,6 +2,7 @@
 chdir(dirname(__DIR__));
 
 session_start();
+
 require_once 'dbconn.php';
 require_once 'includes/functions.php';
 
@@ -49,6 +50,42 @@ function assertUniqueYear(PDO $pdo, string $name, int $exceptId): void
     }
 }
 
+function closeSchoolYear(PDO $pdo, int $id, string $typedName, int $userId): string
+{
+    $pdo->beginTransaction();
+
+    $q = $pdo->prepare("SELECT school_year_name FROM school_years WHERE school_year_id = ? AND year_status = 'Current' FOR UPDATE");
+    $q->execute([$id]);
+    $name = $q->fetchColumn();
+    if ($name === false) {
+        throw new Exception('Only the current school year can be closed.');
+    }
+    if ($typedName !== $name) {
+        throw new Exception('Type ' . $name . ' exactly to confirm closing the school year.');
+    }
+
+    $finished = $pdo->prepare(
+        "UPDATE enrollments SET enrollment_status = 'Completed'
+         WHERE school_year_id = ? AND enrollment_status IN ('Officially Enrolled', 'Temporarily Enrolled')"
+    );
+    $finished->execute([$id]);
+
+    $unplaced = $pdo->prepare("SELECT COUNT(*) FROM enrollments WHERE school_year_id = ? AND enrollment_status = 'Pending'");
+    $unplaced->execute([$id]);
+    $pending = (int)$unplaced->fetchColumn();
+
+    $pdo->prepare("UPDATE class_sections SET section_status = 'Closed' WHERE school_year_id = ?")->execute([$id]);
+    $pdo->prepare(
+        "UPDATE school_years SET year_status = 'Completed', open_grading_term = 0, closed_at = NOW(), closed_by = ? WHERE school_year_id = ?"
+    )->execute([$userId, $id]);
+
+    $pdo->commit();
+
+    return $name . ' is closed. ' . $finished->rowCount() . ' enrollment(s) were marked Completed and all sections were closed.'
+        . ($pending ? ' ' . $pending . ' learner(s) were never placed in a section and stay Pending in the records.' : '')
+        . ' The records are in Past Records.';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
     $action = $_POST['action'] ?? '';
@@ -61,11 +98,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $hasCurrent = (int)$pdo->query("SELECT COUNT(*) FROM school_years WHERE year_status = 'Current'")->fetchColumn() > 0;
 
             $pdo->prepare('INSERT INTO school_years (school_year_name, start_date, end_date, year_status) VALUES (?, ?, ?, ?)')
-                ->execute([$name, $start, $end, $hasCurrent ? 'Completed' : 'Current']);
+                ->execute([$name, $start, $end, $hasCurrent ? 'Upcoming' : 'Current']);
 
             $message = $hasCurrent
-                ? 'School year ' . $name . ' added. Click "Set as Current" when the school is ready to switch.'
-                : 'School year ' . $name . ' added and set as the current school year.';
+                ? 'School year ' . $name . ' added as Upcoming. Close the current year first, then start this one.'
+                : 'School year ' . $name . ' added and started as the current school year.';
         } elseif ($action === 'update') {
             $id = (int)($_POST['school_year_id'] ?? 0);
             [$name, $start, $end] = readYearForm();
@@ -77,32 +114,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new Exception('School year not found.');
             }
 
+            $terms = $pdo->prepare('SELECT term, start_date, end_date FROM grading_schedules WHERE school_year_id = ?');
+            $terms->execute([$id]);
+            $terms = array_column($terms->fetchAll(PDO::FETCH_ASSOC), null, 'term');
+            if ($start && isset($terms[1]) && $start > $terms[1]['end_date']) {
+                throw new Exception('The school year cannot start after Term 1 ends (' . $terms[1]['end_date'] . '). Adjust the Grading Schedule first.');
+            }
+            if ($end && isset($terms[3]) && $end < $terms[3]['start_date']) {
+                throw new Exception('The school year cannot end before Term 3 starts (' . $terms[3]['start_date'] . '). Adjust the Grading Schedule first.');
+            }
+
+            $pdo->beginTransaction();
             $pdo->prepare('UPDATE school_years SET school_year_name = ?, start_date = ?, end_date = ? WHERE school_year_id = ?')
                 ->execute([$name, $start, $end, $id]);
+            if ($start) {
+                $pdo->prepare('UPDATE grading_schedules SET start_date = ? WHERE school_year_id = ? AND term = 1')->execute([$start, $id]);
+            }
+            if ($end) {
+                $pdo->prepare('UPDATE grading_schedules SET end_date = ? WHERE school_year_id = ? AND term = 3')->execute([$end, $id]);
+            }
+            $pdo->commit();
 
             $message = 'School year ' . $name . ' updated.';
         } elseif ($action === 'set_current') {
             $id = (int)($_POST['school_year_id'] ?? 0);
 
             $pdo->beginTransaction();
-
-            $locked = $pdo->query('SELECT school_year_id, school_year_name FROM school_years FOR UPDATE')->fetchAll();
+            $locked = $pdo->query('SELECT school_year_id, school_year_name, year_status FROM school_years FOR UPDATE')->fetchAll();
             $target = null;
             foreach ($locked as $year) {
+                if ($year['year_status'] === 'Current') {
+                    throw new Exception('Close ' . $year['school_year_name'] . ' first before starting another school year.');
+                }
                 if ((int)$year['school_year_id'] === $id) {
                     $target = $year;
                 }
             }
-            if (!$target) {
-                throw new Exception('School year not found.');
+            if (!$target || $target['year_status'] !== 'Upcoming') {
+                throw new Exception('Only an upcoming school year can be started.');
             }
 
-            $pdo->prepare("UPDATE school_years SET year_status = 'Completed' WHERE year_status = 'Current' AND school_year_id <> ?")->execute([$id]);
             $pdo->prepare("UPDATE school_years SET year_status = 'Current' WHERE school_year_id = ?")->execute([$id]);
-
             $pdo->commit();
 
-            $message = $target['school_year_name'] . ' is now the current school year. The previous year was marked Completed; its records remain in Past Records.';
+            $message = $target['school_year_name'] . ' is now the current school year.';
+        } elseif ($action === 'close') {
+            $message = closeSchoolYear($pdo, (int)($_POST['school_year_id'] ?? 0), trim((string)($_POST['confirm_name'] ?? '')), (int)$_SESSION['user_id']);
         } else {
             throw new Exception('Unknown action.');
         }
@@ -155,7 +212,7 @@ require 'includes/header.php';
 <div class="page-heading">
     <div>
         <h1>School Year Management</h1>
-        <p>Only one school year is current at a time. Completed years stay available in Past Records.</p>
+        <p>Only one school year is current at a time. Close it when the year ends; its records move to Past Records.</p>
     </div>
 </div>
 
@@ -191,16 +248,28 @@ require 'includes/header.php';
             </div>
         <?php endif; ?>
 
-        <div class="d-flex flex-wrap gap-2 mt-3">
-            <a class="btn btn-sm btn-outline-primary" href="../shared/modules.php?module=enrollments">Sections &amp; enrollment</a>
-            <a class="btn btn-sm btn-outline-primary" href="teacher_assignments.php">Assign advisers</a>
-            <a class="btn btn-sm btn-outline-primary" href="../shared/grade_corrections.php">Grading terms</a>
-        </div>
+        <details class="mt-3">
+            <summary class="btn btn-sm btn-outline-danger">Close School Year</summary>
+            <form method="post" class="border rounded p-3 mt-2">
+                <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                <input type="hidden" name="action" value="close">
+                <input type="hidden" name="school_year_id" value="<?= (int)$currentYear['school_year_id'] ?>">
+                <p class="small mb-2">
+                    Closing ends <?= e($currentYear['school_year_name']) ?>: enrolled learners are marked Completed, every section is closed,
+                    and grade encoding stops. This cannot be undone. Finish final grades and promotions first.
+                </p>
+                <label class="form-label" for="confirm_name">Type <strong><?= e($currentYear['school_year_name']) ?></strong> to confirm</label>
+                <div class="d-flex gap-2">
+                    <input class="form-control" id="confirm_name" name="confirm_name" autocomplete="off" required>
+                    <button class="btn btn-danger" type="submit">Close</button>
+                </div>
+            </form>
+        </details>
     </div>
 <?php else: ?>
     <div class="alert alert-warning">
         <strong>No current school year.</strong>
-        Add one below or set an existing year as current. Enrollment, attendance and grades need a current school year.
+        Add one below or start an upcoming year. Enrollment, attendance and grades need a current school year.
     </div>
 <?php endif; ?>
 
@@ -227,7 +296,7 @@ require 'includes/header.php';
                             <?php foreach ($years as $year): ?>
                                 <?php
                                 $isCurrent = $year['year_status'] === 'Current';
-                                $isUpcoming = !$isCurrent && $currentYear && $year['school_year_name'] > $currentYear['school_year_name'];
+                                $isUpcoming = $year['year_status'] === 'Upcoming';
                                 ?>
                                 <tr>
                                     <td><strong><?= e($year['school_year_name']) ?></strong></td>
@@ -242,13 +311,12 @@ require 'includes/header.php';
                                     </td>
                                     <td class="text-end">
                                         <div class="d-flex gap-1 justify-content-end flex-wrap">
-                                            <?php if (!$isCurrent): ?>
-                                                <form method="post"
-                                                      onsubmit="return confirm('Set <?= e($year['school_year_name']) ?> as the current school year? <?= $currentYear ? e($currentYear['school_year_name']) . ' will be marked Completed.' : '' ?>');">
+                                            <?php if ($isUpcoming && !$currentYear): ?>
+                                                <form method="post" onsubmit="return confirm('Start <?= e($year['school_year_name']) ?> as the current school year?');">
                                                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                                                     <input type="hidden" name="action" value="set_current">
                                                     <input type="hidden" name="school_year_id" value="<?= (int)$year['school_year_id'] ?>">
-                                                    <button class="btn btn-sm btn-outline-primary" type="submit">Set as Current</button>
+                                                    <button class="btn btn-sm btn-outline-primary" type="submit">Start School Year</button>
                                                 </form>
                                             <?php endif; ?>
                                             <details class="text-start">
@@ -301,8 +369,8 @@ require 'includes/header.php';
             </form>
             <p class="small text-muted mt-3 mb-0">
                 <?= $currentYear
-                    ? 'The new year is added as Completed so the current year is not interrupted. Use "Set as Current" when the school switches.'
-                    : 'Since there is no current year, the new year becomes current right away.' ?>
+                    ? 'The new year is added as Upcoming. Close the current year when it ends, then start the new one.'
+                    : 'Since there is no current year, the new year starts right away.' ?>
             </p>
         </div>
     </div>

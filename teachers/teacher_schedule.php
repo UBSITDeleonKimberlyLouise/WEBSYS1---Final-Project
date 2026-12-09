@@ -161,13 +161,7 @@ require 'includes/header.php';
         </p>
     </div>
 
-    <button
-        type="button"
-        class="btn btn-outline-primary"
-        onclick="window.print()"
-    >
-        Print
-    </button>
+    <?php printButton('Print', 'btn btn-outline-primary'); ?>
 </div>
 
 <?php if (!$teacherId): ?>

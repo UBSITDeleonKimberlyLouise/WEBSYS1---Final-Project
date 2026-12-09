@@ -10,100 +10,92 @@ requireLogin();
 $uid = (int) $_SESSION['user_id'];
 $role = $_SESSION['role'];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    verifyCsrf();
+$wantsJson = ($_GET['format'] ?? $_POST['format'] ?? '') === 'json';
 
-    if (isset($_POST['mark_all']) && $role !== 'Student') {
-        $q = $pdo->prepare(
-            'UPDATE user_notifications SET is_read = 1 WHERE user_id = ?'
-        );
-        $q->execute([$uid]);
-    } elseif (isset($_POST['read_id']) && $role !== 'Student') {
-        $q = $pdo->prepare(
-            'UPDATE user_notifications
-             SET is_read = 1
-             WHERE notification_id = ? AND user_id = ?'
-        );
-        $q->execute([(int) $_POST['read_id'], $uid]);
-    }
+function unreadCount(PDO $pdo, int $uid): int
+{
+    $q = $pdo->prepare('SELECT COUNT(*) FROM user_notifications WHERE user_id = ? AND is_read = 0');
+    $q->execute([$uid]);
+    return (int)$q->fetchColumn();
+}
 
-    header('Location: ../shared/notifications.php');
+function sendJson(array $data): void
+{
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($data);
     exit;
 }
 
-$rows = [];
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verifyCsrf();
+
+    if (isset($_POST['mark_all'])) {
+        $pdo->prepare('UPDATE user_notifications SET is_read = 1 WHERE user_id = ?')->execute([$uid]);
+    } elseif (isset($_POST['read_id'])) {
+        $pdo->prepare('UPDATE user_notifications SET is_read = 1 WHERE notification_id = ? AND user_id = ?')
+            ->execute([(int)$_POST['read_id'], $uid]);
+    }
+
+    if ($wantsJson) {
+        sendJson(['count' => unreadCount($pdo, $uid)]);
+    }
+    header('Location: notifications.php', true, 303);
+    exit;
+}
+
+if ($wantsJson) {
+    $items = [];
+    if (($_GET['items'] ?? '') === '1') {
+        $q = $pdo->prepare(
+            'SELECT notification_id, title, message, created_at, related_url, is_read
+             FROM user_notifications WHERE user_id = ? ORDER BY is_read, created_at DESC LIMIT 8'
+        );
+        $q->execute([$uid]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $n) {
+            $items[] = [
+                'id'      => (int)$n['notification_id'],
+                'title'   => $n['title'],
+                'message' => mb_strimwidth($n['message'], 0, 160, '…'),
+                'time'    => date('M j, g:i A', strtotime((string)$n['created_at'])),
+                'url'     => $n['related_url'] ?: '',
+                'unread'  => !(int)$n['is_read'],
+            ];
+        }
+    }
+    sendJson(['count' => unreadCount($pdo, $uid), 'items' => $items]);
+}
+
+$q = $pdo->prepare(
+    'SELECT notification_id, title, message, notification_type, created_at, related_url, is_read
+     FROM user_notifications
+     WHERE user_id = ?
+     ORDER BY created_at DESC
+     LIMIT 40'
+);
+$q->execute([$uid]);
+$rows = $q->fetchAll(PDO::FETCH_ASSOC);
+$unread = count(array_filter($rows, static fn($n) => !(int)$n['is_read']));
+
 $audiences = announcementAudiencesForRole($role);
-$audiencePlaceholders = implode(',', array_fill(0, count($audiences), '?'));
-
-if ($role === 'Student') {
-    $q = $pdo->prepare(
-        "SELECT
-            title,
-            content AS message,
-            'Announcement' AS notification_type,
-            publish_date AS created_at,
-            'modules.php?module=announcements' AS related_url,
-            NULL AS notification_id,
-            1 AS is_read
-         FROM announcements
-         WHERE announcement_status = 'Published'
-            AND publish_date <= NOW()
-            AND (expiry_date IS NULL OR expiry_date >= NOW())
-            AND target_audience IN ($audiencePlaceholders)
-         ORDER BY created_at DESC
-         LIMIT 50"
-    );
-
-    $q->execute($audiences);
-    $rows = $q->fetchAll(PDO::FETCH_ASSOC);
-} else {
-    $q = $pdo->prepare(
-        'SELECT
-            notification_id,
-            title,
-            message,
-            notification_type,
-            created_at,
-            related_url,
-            is_read
-         FROM user_notifications
-         WHERE user_id = ?
-         ORDER BY created_at DESC
-         LIMIT 40'
-    );
-
-    $q->execute([$uid]);
-    $rows = $q->fetchAll(PDO::FETCH_ASSOC);
-
+if ($audiences) {
+    $placeholders = implode(',', array_fill(0, count($audiences), '?'));
     $a = $pdo->prepare(
-        "SELECT
-            title,
-            content AS message,
-            'Announcement' AS notification_type,
-            publish_date AS created_at,
-            'modules.php?module=announcements' AS related_url,
-            NULL AS notification_id,
-            1 AS is_read
+        "SELECT NULL AS notification_id, title, content AS message, 'Announcement' AS notification_type,
+                publish_date AS created_at, 'modules.php?module=announcements' AS related_url, 1 AS is_read
          FROM announcements
          WHERE announcement_status = 'Published'
-            AND publish_date <= NOW()
-            AND (expiry_date IS NULL OR expiry_date >= NOW())
-            AND target_audience IN ($audiencePlaceholders)
+           AND publish_date <= NOW()
+           AND (expiry_date IS NULL OR expiry_date >= NOW())
+           AND target_audience IN ($placeholders)
          ORDER BY publish_date DESC
          LIMIT 20"
     );
-
     $a->execute($audiences);
-
     $rows = array_merge($rows, $a->fetchAll(PDO::FETCH_ASSOC));
-
-    usort($rows, static function ($a, $b) {
-        return strcmp(
-            (string) $b['created_at'],
-            (string) $a['created_at']
-        );
-    });
 }
+
+usort($rows, static fn($x, $y) => strcmp((string)$y['created_at'], (string)$x['created_at']));
 
 require 'includes/header.php';
 ?>
@@ -111,7 +103,9 @@ require 'includes/header.php';
 <div class="page-heading">
     <div>
         <h1>Notifications</h1>
-        <p>Announcements, document submissions, and account requests.</p>
+        <p><?= $role === 'Student'
+            ? 'Announcements, your enrollment status, requirements and scholarship updates.'
+            : 'Announcements, document submissions, and account requests.' ?></p>
     </div>
 </div>
 
@@ -140,7 +134,7 @@ require 'includes/header.php';
     <div class="d-flex justify-content-between align-items-center gap-2">
         <h5>Recent Updates</h5>
 
-        <?php if ($role !== 'Student'): ?>
+        <?php if ($unread): ?>
             <form method="post">
                 <input
                     type="hidden"
@@ -166,7 +160,7 @@ require 'includes/header.php';
             <div class="border-bottom py-3">
                 <div class="d-flex justify-content-between align-items-center gap-2">
                     <strong>
-                        <?= ($i + 1) ?>. <?= e($n['title']) ?>
+                        <?= e($n['title']) ?>
                     </strong>
 
                     <?php if (!empty($n['notification_id']) && !(int) $n['is_read']): ?>
@@ -181,7 +175,7 @@ require 'includes/header.php';
                 <small class="text-muted">
                     <?= e($n['notification_type']) ?>
                     ·
-                    <?= e($n['created_at']) ?>
+                    <?= e(date('M j, Y g:i A', strtotime((string)$n['created_at']))) ?>
                 </small>
 
                 <div class="d-flex align-items-center gap-3 mt-2">

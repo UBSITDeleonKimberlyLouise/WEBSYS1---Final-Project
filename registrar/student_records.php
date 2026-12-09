@@ -9,6 +9,30 @@ require_once 'includes/functions.php';
 requireRole(['School Registrar', 'System Administrator', 'School Head']);
 
 const PER_PAGE = 25;
+const MAX_RESULTS = 30;
+
+$search = trim((string)($_GET['q'] ?? ''));
+$results = [];
+
+if ($search !== '') {
+    $term = '%' . $search . '%';
+    $q = $pdo->prepare(
+        "SELECT s.student_lrn, s.first_name, s.last_name, s.middle_name, s.student_status,
+                (SELECT CONCAT(e.grade_level, ' · ', COALESCE(cs.section_name, 'No section'), ' · ', sy.school_year_name)
+                 FROM enrollments e
+                 JOIN school_years sy ON sy.school_year_id = e.school_year_id
+                 LEFT JOIN class_sections cs ON cs.section_id = e.section_id
+                 WHERE e.student_lrn = s.student_lrn
+                 ORDER BY e.school_year_id DESC, e.enrollment_id DESC LIMIT 1) AS latest
+         FROM students s
+         WHERE s.student_lrn LIKE ? OR s.first_name LIKE ? OR s.last_name LIKE ?
+            OR CONCAT(s.last_name, ' ', s.first_name) LIKE ? OR CONCAT(s.first_name, ' ', s.last_name) LIKE ?
+         ORDER BY CASE WHEN s.student_lrn = ? THEN 0 ELSE 1 END, s.last_name, s.first_name
+         LIMIT " . MAX_RESULTS
+    );
+    $q->execute([$term, $term, $term, $term, $term, $search]);
+    $results = $q->fetchAll(PDO::FETCH_ASSOC);
+}
 
 $years = $pdo->query('SELECT school_year_id, school_year_name, year_status FROM school_years ORDER BY school_year_id DESC')
     ->fetchAll(PDO::FETCH_ASSOC);
@@ -102,15 +126,18 @@ require 'includes/header.php';
 <div class="page-heading">
     <div>
         <h1>Student Records</h1>
-        <p>Browse learners by school year, grade level and section.</p>
+        <p>Search a learner by name or LRN, or browse by school year, grade level and section.</p>
     </div>
-    <a class="btn btn-outline-primary" href="student_masterlist.php">Search by Name or LRN</a>
 </div>
 
 <div class="card p-3 mb-3">
     <form method="get" class="row g-2 align-items-end">
-        <div class="col-md-6">
-            <label class="form-label" for="year">School year</label>
+        <div class="col-md-7">
+            <label class="form-label" for="q">Search learner</label>
+            <input class="form-control" id="q" name="q" value="<?= e($search) ?>" maxlength="100" placeholder="Name or LRN">
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="year">or browse school year</label>
             <select id="year" name="year" class="form-select">
                 <?php foreach ($years as $y): ?>
                     <option value="<?= (int)$y['school_year_id'] ?>" <?= $year === (int)$y['school_year_id'] ? 'selected' : '' ?>>
@@ -119,11 +146,39 @@ require 'includes/header.php';
                 <?php endforeach; ?>
             </select>
         </div>
-        <div class="col-md-3">
-            <button class="btn btn-primary w-100">Open</button>
+        <div class="col-md-2">
+            <button class="btn btn-primary w-100">Go</button>
         </div>
     </form>
 </div>
+
+<?php if ($search !== ''): ?>
+    <div class="card p-3 mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 class="mb-0">Search results for “<?= e($search) ?>”</h5>
+            <a class="small" href="<?= e(recordsLink(['year' => $year])) ?>">Clear search</a>
+        </div>
+        <?php if (!$results): ?>
+            <p class="text-muted mb-0">No matching learners.</p>
+        <?php else: ?>
+            <div class="list-group">
+                <?php foreach ($results as $r): ?>
+                    <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+                       href="student_masterlist.php?<?= e(http_build_query(['lrn' => $r['student_lrn'], 'q' => $search])) ?>">
+                        <span>
+                            <strong><?= e($r['last_name'] . ', ' . $r['first_name'] . ' ' . ($r['middle_name'] ?? '')) ?></strong>
+                            <span class="d-block small text-muted"><?= e($r['student_lrn'] . ' · ' . ($r['latest'] ?? 'Not yet enrolled')) ?></span>
+                        </span>
+                        <span class="badge text-bg-light"><?= e($r['student_status'] ?? '') ?></span>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+            <?php if (count($results) === MAX_RESULTS): ?>
+                <p class="small text-muted mt-2 mb-0">Showing the first <?= MAX_RESULTS ?> matches. Type more of the name to narrow the list.</p>
+            <?php endif; ?>
+        <?php endif; ?>
+    </div>
+<?php else: ?>
 
 <div class="card p-3 mb-3">
     <h5>Grade Levels</h5>
@@ -197,6 +252,8 @@ require 'includes/header.php';
             </nav>
         <?php endif; ?>
     </div>
+<?php endif; ?>
+
 <?php endif; ?>
 
 <?php require 'includes/footer.php'; ?>

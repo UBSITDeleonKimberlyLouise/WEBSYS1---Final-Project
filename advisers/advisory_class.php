@@ -193,7 +193,7 @@ require 'includes/header.php';
         <?php if ($id): ?>
             <a class="btn btn-outline-primary" href="../shared/modules.php?module=enrollments">Enroll Students</a>
         <?php endif; ?>
-        <button type="button" class="btn btn-outline-primary" onclick="window.print()">Print</button>
+        <?php printButton('Print', 'btn btn-outline-primary'); ?>
     </div>
 </div>
 
@@ -350,7 +350,7 @@ require 'includes/header.php';
                     <?php endif; ?>
                 </div>
                 <p class="small text-muted mt-2 mb-0">
-                    Temporarily Enrolled is a school monitoring status for learners with incomplete requirements.
+                    Temporarily Enrolled: incoming learners stay temporary until their guidance interview is completed; other learners until their required documents are accepted.
                 </p>
             <?php endif; ?>
         </div>
@@ -400,7 +400,7 @@ require 'includes/header.php';
                     </table>
                 </div>
                 <p class="small text-muted mb-0">
-                    Grades are read-only here. Each subject teacher encodes their own grades; corrections to locked grades go through the Registrar.
+                    Grades are read-only here. Each subject teacher encodes their own grades; corrections to locked grades go through the System Administrator.
                 </p>
             </div>
         <?php endif; ?>

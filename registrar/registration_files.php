@@ -8,7 +8,7 @@ require_once 'includes/functions.php';
 require_once 'includes/flash.php';
 require_once 'classes/StudentFiles.php';
 
-requireRole(['School Registrar', 'System Administrator']);
+requireRole(['School Registrar']);
 
 const MANDATORY_DOCUMENTS = ['SF9 / Report Card', 'PSA Birth Certificate'];
 

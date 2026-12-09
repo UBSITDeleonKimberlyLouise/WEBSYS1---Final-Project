@@ -7,7 +7,7 @@ require_once 'dbconn.php';
 require_once 'includes/functions.php';
 require_once 'includes/school_info.php';
 
-requireRole(['System Administrator', 'School Registrar', 'School Head', 'Teacher Adviser']);
+requireRole(['System Administrator', 'School Head', 'Teacher Adviser']);
 
 $role      = $_SESSION['role'] ?? '';
 $isAdviser = $role === 'Teacher Adviser';
@@ -35,7 +35,44 @@ $reports = [
         'description' => 'Reference list of final results for checking. The official SF 5 is generated in LIS.',
         'lis'         => true,
     ],
+    'STATS' => [
+        'title'       => 'Enrollment Statistics',
+        'description' => 'Enrollment counts per grade level by status, sex and enrollment category (incoming, returning, transferee, Balik-Aral).',
+        'lis'         => false,
+    ],
+    'POP' => [
+        'title'       => 'Student Population',
+        'description' => 'Enrolled learners per grade level and section, by sex, with IP and 4Ps counts.',
+        'lis'         => false,
+    ],
+    'SCHOLAR' => [
+        'title'       => 'Scholarship Beneficiaries',
+        'description' => 'List of enrolled learners tagged as 4Ps beneficiaries for the school year.',
+        'lis'         => false,
+    ],
+    'RENEW' => [
+        'title'       => 'Scholarship Renewal Monitoring',
+        'description' => 'Beneficiaries from the previous school year and whether they have enrolled again this school year.',
+        'lis'         => false,
+    ],
 ];
+
+const IN_PROCESS_STATUSES = ['Pending', 'Incomplete Requirements', 'For Verification', 'For Guidance Approval'];
+const ENROLLED_STATUSES = ['Officially Enrolled', 'Temporarily Enrolled', 'Completed'];
+
+function sqlList(array $values): string
+{
+    return implode(', ', array_map(static fn($v) => "'" . $v . "'", $values));
+}
+
+function totalRow(array $rows, array $sumKeys, array $labels): array
+{
+    $total = $labels + ['_total' => true];
+    foreach ($sumKeys as $key) {
+        $total[$key] = array_sum(array_map(static fn($r) => (int)($r[$key] ?? 0), $rows));
+    }
+    return $total;
+}
 
 $allowedForms = $isAdviser ? ['SF2'] : array_keys($reports);
 
@@ -364,6 +401,92 @@ if ($generated && $form === 'SF2') {
              ORDER BY e.grade_level, cs.section_name"
         );
         $stmt->execute(array_merge(array_merge(...array_fill(0, 5, [$start, $end])), $params));
+    } elseif ($form === 'STATS') {
+        $inProcess = sqlList(IN_PROCESS_STATUSES);
+        $enrolled  = sqlList(['Officially Enrolled', 'Temporarily Enrolled', 'Completed']);
+        $stmt = $pdo->prepare(
+            "SELECT e.grade_level,
+                    SUM(e.enrollment_status IN ({$inProcess})) AS in_process,
+                    SUM(e.enrollment_status = 'Temporarily Enrolled') AS temporary,
+                    SUM(e.enrollment_status IN ('Officially Enrolled', 'Completed')) AS official,
+                    SUM(e.enrollment_status IN ({$enrolled}) AND s.sex = 'Male') AS male,
+                    SUM(e.enrollment_status IN ({$enrolled}) AND s.sex = 'Female') AS female,
+                    SUM(e.enrollment_status IN ({$enrolled})) AS enrolled_total,
+                    SUM(e.enrollment_status IN ({$enrolled}) AND e.enrollment_category = 'Incoming') AS incoming,
+                    SUM(e.enrollment_status IN ({$enrolled}) AND e.enrollment_category = 'Returning') AS returning_learners,
+                    SUM(e.enrollment_status IN ({$enrolled}) AND e.enrollment_category = 'Transferee') AS transferee,
+                    SUM(e.enrollment_status IN ({$enrolled}) AND e.enrollment_category = 'Balik-Aral') AS balik_aral,
+                    SUM(e.enrollment_status = 'Withdrawn') AS withdrawn,
+                    SUM(e.enrollment_status = 'Rejected') AS rejected
+             FROM enrollments e
+             JOIN students s ON s.student_lrn = e.student_lrn
+             {$condition}
+             GROUP BY e.grade_level
+             ORDER BY e.grade_level + 0"
+        );
+        $stmt->execute($params);
+    } elseif ($form === 'POP') {
+        $enrolled = sqlList(ENROLLED_STATUSES);
+        $stmt = $pdo->prepare(
+            "SELECT e.grade_level, COALESCE(cs.section_name, 'Not yet sectioned') AS section_name,
+                    SUM(s.sex = 'Male') AS male, SUM(s.sex = 'Female') AS female, COUNT(*) AS total,
+                    SUM(s.is_ip_member = 1) AS ip_members, SUM(s.is_4ps_beneficiary = 1) AS beneficiaries
+             FROM enrollments e
+             JOIN students s ON s.student_lrn = e.student_lrn
+             LEFT JOIN class_sections cs ON cs.section_id = e.section_id
+             {$condition} AND e.enrollment_status IN ({$enrolled})
+             GROUP BY e.grade_level, cs.section_name
+             ORDER BY e.grade_level + 0, cs.section_name IS NULL, cs.section_name"
+        );
+        $stmt->execute($params);
+    } elseif ($form === 'SCHOLAR') {
+        $enrolled = sqlList(array_merge(ENROLLED_STATUSES, IN_PROCESS_STATUSES));
+        $stmt = $pdo->prepare(
+            "SELECT s.student_lrn, CONCAT(s.last_name, ', ', s.first_name, IF(s.middle_name IS NULL OR s.middle_name = '', '', CONCAT(' ', LEFT(s.middle_name, 1), '.'))) AS learner,
+                    s.sex, e.grade_level, COALESCE(cs.section_name, 'Not yet sectioned') AS section_name,
+                    e.enrollment_status, s.parent_guardian_name, s.parent_guardian_contact
+             FROM enrollments e
+             JOIN students s ON s.student_lrn = e.student_lrn
+             LEFT JOIN class_sections cs ON cs.section_id = e.section_id
+             {$condition} AND s.is_4ps_beneficiary = 1 AND e.enrollment_status IN ({$enrolled})
+             ORDER BY e.grade_level + 0, cs.section_name, s.last_name, s.first_name"
+        );
+        $stmt->execute($params);
+    } elseif ($form === 'RENEW') {
+        $q = $pdo->prepare(
+            'SELECT school_year_id, school_year_name FROM school_years
+             WHERE school_year_name < ? ORDER BY school_year_name DESC LIMIT 1'
+        );
+        $q->execute([$selectedYear['school_year_name']]);
+        $previousYear = $q->fetch(PDO::FETCH_ASSOC) ?: null;
+        if (!$previousYear) {
+            $notice = 'There is no earlier school year to compare with ' . $selectedYear['school_year_name'] . '.';
+            $stmt = null;
+        } else {
+            $gradeFilter = $grade !== '' ? ' AND p.grade_level = ?' : '';
+            $stmt = $pdo->prepare(
+                "SELECT s.student_lrn, CONCAT(s.last_name, ', ', s.first_name) AS learner, s.sex,
+                        p.grade_level AS previous_grade, COALESCE(p.final_result, p.enrollment_status) AS previous_result,
+                        c.grade_level AS current_grade, c.enrollment_status AS current_status, s.student_status,
+                        CASE
+                            WHEN c.enrollment_status IN ('Officially Enrolled', 'Temporarily Enrolled', 'Completed') THEN 'Renewed — enrolled'
+                            WHEN c.enrollment_status IN (" . sqlList(IN_PROCESS_STATUSES) . ") THEN 'Enrollment in process'
+                            WHEN s.student_status = 'Graduated' OR (p.grade_level = 'Grade 12' AND p.final_result = 'Passed') THEN 'Graduated'
+                            WHEN s.student_status = 'Transferred' THEN 'Transferred out'
+                            WHEN s.student_status = 'Dropped' THEN 'Dropped out'
+                            ELSE 'Not yet enrolled'
+                        END AS monitoring
+                 FROM enrollments p
+                 JOIN students s ON s.student_lrn = p.student_lrn
+                 LEFT JOIN enrollments c ON c.student_lrn = p.student_lrn AND c.school_year_id = ?
+                      AND c.enrollment_status NOT IN ('Rejected', 'Withdrawn')
+                 WHERE p.school_year_id = ? AND s.is_4ps_beneficiary = 1
+                   AND p.enrollment_status IN ('Officially Enrolled', 'Temporarily Enrolled', 'Completed', 'Withdrawn'){$gradeFilter}
+                 ORDER BY FIELD(monitoring, 'Not yet enrolled', 'Enrollment in process', 'Renewed — enrolled', 'Transferred out', 'Dropped out', 'Graduated'),
+                          p.grade_level + 0, s.last_name, s.first_name"
+            );
+            $stmt->execute(array_merge([$yearId, (int)$previousYear['school_year_id']], $grade !== '' ? [$grade] : []));
+        }
     } else {
         $stmt = $pdo->prepare(
             "SELECT s.student_lrn, CONCAT(s.last_name, ', ', s.first_name) AS learner, e.grade_level,
@@ -376,7 +499,24 @@ if ($generated && $form === 'SF2') {
         );
         $stmt->execute($params);
     }
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $rows = $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+
+    if ($form === 'STATS' && $rows) {
+        $rows[] = totalRow($rows, ['in_process', 'temporary', 'official', 'male', 'female', 'enrolled_total', 'incoming', 'returning_learners', 'transferee', 'balik_aral', 'withdrawn', 'rejected'], ['grade_level' => 'TOTAL']);
+    } elseif ($form === 'POP' && $rows) {
+        $withSubtotals = [];
+        foreach (array_unique(array_column($rows, 'grade_level')) as $g) {
+            $inGrade = array_values(array_filter($rows, static fn($r) => $r['grade_level'] === $g));
+            array_push($withSubtotals, ...$inGrade);
+            $withSubtotals[] = totalRow($inGrade, ['male', 'female', 'total', 'ip_members', 'beneficiaries'], ['grade_level' => $g, 'section_name' => 'Subtotal']);
+        }
+        $withSubtotals[] = totalRow($rows, ['male', 'female', 'total', 'ip_members', 'beneficiaries'], ['grade_level' => 'TOTAL', 'section_name' => '']);
+        $rows = $withSubtotals;
+    }
+
+    if ($form === 'RENEW' && $rows) {
+        $renewalSummary = array_count_values(array_column($rows, 'monitoring'));
+    }
 }
 
 $columns = [
@@ -394,6 +534,37 @@ $columns = [
         'student_lrn' => 'LRN', 'learner' => 'Learner', 'grade_level' => 'Grade', 'section_name' => 'Section',
         'enrollment_status' => 'Enrollment Status', 'final_result' => 'Final Result',
     ],
+    'STATS' => [
+        'grade_level' => 'Grade', 'in_process' => 'In Process', 'temporary' => 'Temporarily Enrolled',
+        'official' => 'Officially Enrolled', 'male' => 'Male', 'female' => 'Female', 'enrolled_total' => 'Total Enrolled',
+        'incoming' => 'Incoming', 'returning_learners' => 'Returning', 'transferee' => 'Transferee', 'balik_aral' => 'Balik-Aral',
+        'withdrawn' => 'Withdrawn', 'rejected' => 'Rejected',
+    ],
+    'POP' => [
+        'grade_level' => 'Grade', 'section_name' => 'Section', 'male' => 'Male', 'female' => 'Female',
+        'total' => 'Total', 'ip_members' => 'IP Members', 'beneficiaries' => '4Ps Beneficiaries',
+    ],
+    'SCHOLAR' => [
+        'student_lrn' => 'LRN', 'learner' => 'Learner', 'sex' => 'Sex', 'grade_level' => 'Grade',
+        'section_name' => 'Section', 'enrollment_status' => 'Enrollment Status',
+        'parent_guardian_name' => 'Parent/Guardian', 'parent_guardian_contact' => 'Contact',
+    ],
+    'RENEW' => [
+        'student_lrn' => 'LRN', 'learner' => 'Learner', 'sex' => 'Sex', 'previous_grade' => 'Last Year Grade',
+        'previous_result' => 'Last Year Result', 'current_grade' => 'This Year Grade',
+        'current_status' => 'This Year Status', 'monitoring' => 'Renewal Status',
+    ],
+];
+
+$renewalSummary = $renewalSummary ?? [];
+$previousYear = $previousYear ?? null;
+$monitoringBadges = [
+    'Renewed — enrolled'    => 'success',
+    'Enrollment in process' => 'info',
+    'Not yet enrolled'      => 'warning',
+    'Transferred out'       => 'secondary',
+    'Dropped out'           => 'danger',
+    'Graduated'             => 'primary',
 ];
 
 $dayLetters = [1 => 'M', 2 => 'T', 3 => 'W', 4 => 'TH', 5 => 'F', 6 => 'SA', 7 => 'SU'];
@@ -519,7 +690,7 @@ require 'includes/header.php';
         <p>
             <?= $form
                 ? e($reports[$form]['description'])
-                : 'Generate school forms from the records encoded in the portal. SF 1, SF 5 and SF 6 are submitted through LIS.' ?>
+                : 'Generate school forms, enrollment and scholarship reports from the records encoded in the portal. SF 1, SF 5 and SF 6 are submitted through LIS.' ?>
         </p>
     </div>
     <div class="d-flex gap-2">
@@ -527,14 +698,16 @@ require 'includes/header.php';
             <a class="btn btn-outline-secondary" href="principal_reports.php">All reports</a>
         <?php endif; ?>
         <?php if ($generated && ($rows || $sf2)): ?>
-            <button class="btn btn-primary" type="button" onclick="window.print()">Print</button>
+            <?php printButton('Print', 'btn btn-primary'); ?>
         <?php endif; ?>
     </div>
 </div>
 
 <?php if ($form === ''): ?>
+    <?php foreach (['School Forms' => ['SF2', 'SF4', 'SF1', 'SF5'], 'Enrollment and Scholarship Reports' => ['STATS', 'POP', 'SCHOLAR', 'RENEW']] as $groupLabel => $groupKeys): ?>
+    <h2 class="h5 mt-3 mb-2"><?= e($groupLabel) ?></h2>
     <div class="row g-3">
-        <?php foreach ($reports as $key => $report): ?>
+        <?php foreach (array_intersect_key($reports, array_flip($groupKeys)) as $key => $report): ?>
             <div class="col-md-6">
                 <div class="card p-3 h-100">
                     <div class="d-flex justify-content-between align-items-start gap-2">
@@ -549,13 +722,26 @@ require 'includes/header.php';
                     <div>
                         <a class="btn btn-sm <?= $report['lis'] ? 'btn-outline-primary' : 'btn-primary' ?>"
                            href="<?= e($reportUrl(['form' => $key, 'year_id' => $yearId])) ?>">
-                            Open <?= e($key) ?>
+                            Open <?= e(str_starts_with($key, 'SF') ? $key : 'report') ?>
                         </a>
                     </div>
                 </div>
             </div>
         <?php endforeach; ?>
+        <?php if ($groupKeys[0] === 'STATS'): ?>
+            <div class="col-md-6">
+                <div class="card p-3 h-100">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <h5 class="mb-1">Registration Applications</h5>
+                        <span class="badge text-bg-success">Generated here</span>
+                    </div>
+                    <p class="text-muted small flex-grow-1">Total applicants, pending reviews, approved and rejected applications, for all grades and per grade level.</p>
+                    <div><a class="btn btn-sm btn-primary" href="../registrar/enrollment_reports.php">Open report</a></div>
+                </div>
+            </div>
+        <?php endif; ?>
     </div>
+    <?php endforeach; ?>
 <?php else: ?>
 
     <?php if (!$years): ?>
@@ -633,6 +819,13 @@ require 'includes/header.php';
     <?php if ($reports[$form]['lis']): ?>
         <div class="alert alert-secondary no-print">
             Reference only. The school submits the official <?= e($form) ?> through LIS; use this list to check records before encoding there.
+        </div>
+    <?php endif; ?>
+
+    <?php if (in_array($form, ['SCHOLAR', 'RENEW'], true)): ?>
+        <div class="alert alert-info no-print">
+            Beneficiaries are learners tagged as 4Ps in their student record. Renewal requirements and other scholarship
+            programs will be added once the scholarship instructions are released.
         </div>
     <?php endif; ?>
 
@@ -829,8 +1022,19 @@ require 'includes/header.php';
                 School Year <?= e($selectedYear['school_year_name']) ?>
                 <?= $grade ? ' · ' . e($grade) : '' ?>
                 <?= $form === 'SF4' ? ' · ' . e($monthLabel) : '' ?>
-                · <?= count($rows) ?> record(s)
+                <?= $form === 'RENEW' && $previousYear ? ' · compared with ' . e($previousYear['school_year_name']) : '' ?>
+                <?php if (!in_array($form, ['STATS', 'POP'], true)): ?>· <?= count($rows) ?> record(s)<?php endif; ?>
             </p>
+
+            <?php if ($renewalSummary): ?>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <?php foreach ($monitoringBadges as $label => $color): ?>
+                        <?php if (!empty($renewalSummary[$label])): ?>
+                            <span class="badge text-bg-<?= $color ?> fs-6 fw-normal"><?= e($label) ?>: <?= (int)$renewalSummary[$label] ?></span>
+                        <?php endif; ?>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
 
             <div class="table-responsive">
                 <table class="table table-sm table-bordered align-middle mb-0">
@@ -843,9 +1047,13 @@ require 'includes/header.php';
                     </thead>
                     <tbody>
                         <?php foreach ($rows as $r): ?>
-                            <tr>
+                            <tr class="<?= !empty($r['_total']) ? 'table-light fw-bold' : '' ?>">
                                 <?php foreach (array_keys($columns[$form]) as $k): ?>
-                                    <td><?= e((string)($r[$k] ?? '')) ?></td>
+                                    <?php if ($k === 'monitoring'): ?>
+                                        <td><span class="badge text-bg-<?= $monitoringBadges[$r[$k]] ?? 'secondary' ?>"><?= e($r[$k]) ?></span></td>
+                                    <?php else: ?>
+                                        <td><?= e((string)($r[$k] ?? '—')) ?></td>
+                                    <?php endif; ?>
                                 <?php endforeach; ?>
                             </tr>
                         <?php endforeach; ?>

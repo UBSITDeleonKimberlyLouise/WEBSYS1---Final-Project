@@ -8,7 +8,7 @@ require_once 'includes/functions.php';
 require_once 'includes/flash.php';
 require_once 'includes/enrollment_helpers.php';
 
-requireRole(['School Registrar', 'System Administrator']);
+requireRole(['School Registrar']);
 
 const REVIEW_STATUSES = ['For Verification', 'Approved', 'Rejected'];
 const MANDATORY_DOCUMENTS = ['SF9 / Report Card', 'PSA Birth Certificate'];
