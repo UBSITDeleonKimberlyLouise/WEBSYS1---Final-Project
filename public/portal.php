@@ -1,7 +1,3 @@
-<<<<<<< HEAD
-=======
-
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
 <?php
 chdir(dirname(__DIR__));
 
@@ -80,10 +76,6 @@ if ($role === 'Student') {
                   'Officially Enrolled',
                   'Temporarily Enrolled'
               )
-<<<<<<< HEAD
-              AND ss.semester = 'Full Year'
-=======
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
             ORDER BY
                 sy.school_year_name DESC,
                 ss.start_time",
@@ -171,10 +163,6 @@ if ($role === 'Student') {
         JOIN subjects s
             ON ss.subject_id = s.subject_id
         WHERE ss.teacher_id = ?
-<<<<<<< HEAD
-          AND ss.semester = 'Full Year'
-=======
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
         ORDER BY
             sy.school_year_name DESC,
             ss.start_time",
@@ -303,14 +291,6 @@ require 'includes/header.php';
             </div>
 
             <div class="col-md-4">
-<<<<<<< HEAD
-                <span class="small-note">4Ps Beneficiary</span>
-                <div><?= !empty($profile['is_4ps_beneficiary']) ? 'Yes' : 'No' ?></div>
-            </div>
-
-            <div class="col-md-4">
-=======
->>>>>>> e7b4baa276481ac2cb894cf76a8e6255d79c5404
                 <span class="small-note">Mother Tongue</span>
                 <div>
                     <?= e($profile['mother_tongue'] ?? '—') ?>
